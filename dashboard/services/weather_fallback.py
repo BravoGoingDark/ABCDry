@@ -282,17 +282,21 @@ def daily_water(lat, lon, past_days, forecast_days, today=None):
         logger.warning("NASA POWER history failed at (%s, %s): %r", lat, lon, exc)
         past = []
 
-    by_day = {r["date"]: r for r in past}
-    if past:
-        recent_et0 = [r["et0"] for r in past[-7:] if r["et0"] is not None]
-        fill_et0 = round(mean(recent_et0), 2) if recent_et0 else None
-        day = past[0]["date"]
-        while day < today:
-            if day not in by_day and fill_et0 is not None:
-                by_day[day] = {"date": day, "precip": 0.0, "et0": fill_et0, "tmax": None,
-                               "wind": None, "precip_prob": None}
-            day += dt.timedelta(days=1)
-    rows = [by_day[d] for d in sorted(by_day)] + future
     if not future:
         raise ValueError("MET Norway gave no days from today on")
-    return rows
+
+    # Late in the day MET Norway has too few hours left for today and drops
+    # it, but the plan needs a row for today. Holes before the forecast
+    # (today, and the few days POWER has not caught up on) get no rain and
+    # the mean ET0 of the nearest week of known days.
+    by_day = {r["date"]: r for r in past}
+    by_day.update((r["date"], r) for r in future)
+    near = [r["et0"] for r in past[-7:] + future[:7] if r["et0"] is not None]
+    fill_et0 = round(mean(near), 2) if near else None
+    day = past[0]["date"] if past else min(today, future[0]["date"])
+    while day < future[0]["date"]:
+        if day not in by_day and fill_et0 is not None:
+            by_day[day] = {"date": day, "precip": 0.0, "et0": fill_et0, "tmax": None,
+                           "wind": None, "precip_prob": None}
+        day += dt.timedelta(days=1)
+    return [by_day[d] for d in sorted(by_day)]
