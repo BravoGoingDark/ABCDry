@@ -3171,3 +3171,19 @@ class BackupWaterWeatherTests(SimpleTestCase):
             rows = wf.daily_water(37.15, 9.65, 5, 16, today=today)
         self.assertEqual(rows[0]['date'], today)
         self.assertEqual(rows[0]['et0'], 2.0)
+
+
+class HeadNoBodyTests(SimpleTestCase):
+    """HEAD answers carry the GET headers but no body (Render's health check)."""
+
+    def test_head_drops_body_keeps_length(self):
+        from django.http import HttpResponse
+        from agri_dashboard.middleware import HeadNoBodyMiddleware
+        page = HttpResponse(b'<html>hello</html>')
+        page['Content-Length'] = '18'
+        rf = RequestFactory()
+        head = HeadNoBodyMiddleware(lambda r: page)(rf.head('/'))
+        self.assertEqual(head.content, b'')
+        self.assertEqual(head['Content-Length'], '18')
+        get = HeadNoBodyMiddleware(lambda r: HttpResponse(b'body'))(rf.get('/'))
+        self.assertEqual(get.content, b'body')
