@@ -3187,3 +3187,36 @@ class HeadNoBodyTests(SimpleTestCase):
         self.assertEqual(head['Content-Length'], '18')
         get = HeadNoBodyMiddleware(lambda r: HttpResponse(b'body'))(rf.get('/'))
         self.assertEqual(get.content, b'body')
+
+
+class SeasonNeedTests(SimpleTestCase):
+    """The Water tab's season curve: the crop's need month by month."""
+
+    clim = {m: {'rain_mean': 30.0, 'rain_p25': 15.0, 'tmean': 18.0, 'et0': 4.0} for m in range(1, 13)}
+
+    def test_annual_crop_spans_sowing_to_harvest_with_stages(self):
+        from .services import irrigation_schedule as ir
+        from .services import crop_suitability as cs
+        sowing = date(2026, 11, 15)
+        rows = ir.season_need('wheat', self.clim, date(2026, 12, 9), sowing_date=sowing)
+        harvest = sowing + timedelta(days=sum(cs.CROPS['wheat']['stages']))
+        self.assertEqual((rows[0]['year'], rows[0]['month']), (2026, 11))
+        self.assertEqual((rows[-1]['year'], rows[-1]['month']), (harvest.year, harvest.month))
+        self.assertEqual(rows[0]['stage'], 'initial')
+        self.assertIn('mid', [r['stage'] for r in rows])
+        self.assertEqual([r['current'] for r in rows].count(True), 1)
+        for r in rows:  # need = what rain covers + what is left to irrigate
+            self.assertEqual(r['etc_mm'], r['rain_used_mm'] + r['net_mm'])
+            self.assertGreaterEqual(r['gross_mm'], r['net_mm'])
+
+    def test_perennial_covers_twelve_months_from_now(self):
+        from .services import irrigation_schedule as ir
+        rows = ir.season_need('olive', self.clim, date(2026, 12, 9))
+        self.assertEqual(len(rows), 12)
+        self.assertTrue(rows[0]['current'])
+        self.assertEqual((rows[1]['year'], rows[1]['month']), (2027, 1))
+
+    def test_no_climate_or_no_sowing_gives_nothing(self):
+        from .services import irrigation_schedule as ir
+        self.assertIsNone(ir.season_need('olive', None, date(2026, 12, 9)))
+        self.assertIsNone(ir.season_need('wheat', self.clim, date(2026, 12, 9)))

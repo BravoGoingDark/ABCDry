@@ -37,6 +37,7 @@ The API returns numbers and codes only; the farmer page words them in the
 farmer's language.
 """
 import calendar
+from collections import Counter
 import datetime as dt
 import logging
 
@@ -552,6 +553,50 @@ def _event(day, net, eff, area_ha, flow_m3h, st, w, method, stressed, split=Fals
 # Months after the forecast (climatology)
 # ------------------------------------------------------------------ #
 
+def _month_need(crop_key, clim, year, month, *, sowing, awc_mm_per_m, eff, trigger, area_ha):
+    """Average water need of the crop in one month from the region's monthly
+    climatology (ET0 mm/day, rain mm): None when the month has no climate."""
+    c = clim.get(month)
+    if not c:
+        return None
+    ndays = calendar.monthrange(year, month)[1]
+    peff_day = cs.effective_rain(c['rain_mean']) / ndays
+    etc = net = 0.0
+    doses, stages, growing = [], Counter(), 0
+    for d in range(1, ndays + 1):
+        day = dt.date(year, month, d)
+        st = crop_state(crop_key, sowing, day)
+        if st['stage'] is None:
+            continue
+        growing += 1
+        stages[st['stage']] += 1
+        e = st['kc'] * c['et0']
+        etc += e
+        net += max(e - peff_day, 0.0)
+        doses.append(trigger * _raw(cs_awc_taw(awc_mm_per_m, st['zr']), st['p'], e))
+    if not growing:
+        return {'month': month, 'year': year, 'growing_days': 0, 'stage': None}
+    dose = sum(doses) / len(doses)
+    gross = net / eff
+    return {
+        'month': month, 'year': year, 'growing_days': growing,
+        'stage': stages.most_common(1)[0][0],
+        'et0_mm_day': round(c['et0'], 1),
+        'etc_mm': round(etc), 'rain_mm': round(c['rain_mean']),
+        'peff_mm': round(peff_day * growing),
+        'net_mm': round(net), 'gross_mm': round(gross),
+        'm3_per_ha': round(gross * 10), 'm3_farm': round(gross * 10 * area_ha),
+        'waterings': round(net / dose) if dose and net else 0,
+        'interval_days': (max(1, round(dose / (net / growing))) if net else None),
+        'dose_gross_mm': round(dose / eff, 1) if net else None,
+    }
+
+
+def _add_month(y, mo, k):
+    mo2 = mo + k
+    return y + (mo2 - 1) // 12, (mo2 - 1) % 12 + 1
+
+
 def monthly_outlook(crop_key, clim, today, *, sowing_date=None, awc_mm_per_m=150.0,
                     method=DEFAULT_METHOD, area_ha=1.0, months=OUTLOOK_MONTHS):
     """Average water need for the next months and for the rest of the
@@ -559,49 +604,14 @@ def monthly_outlook(crop_key, clim, today, *, sowing_date=None, awc_mm_per_m=150
     if not clim:
         return None
     m = METHODS.get(method) or METHODS[DEFAULT_METHOD]
-    eff, trigger = m['efficiency'], m['trigger']
     sowing, harvest = season_bounds(crop_key, sowing_date)
     crop = cs.CROPS[crop_key]
 
     def month_need(year, month):
-        c = clim.get(month)
-        if not c:
-            return None
-        ndays = calendar.monthrange(year, month)[1]
-        peff_day = cs.effective_rain(c['rain_mean']) / ndays
-        etc = net = 0.0
-        doses, growing = [], 0
-        for d in range(1, ndays + 1):
-            day = dt.date(year, month, d)
-            st = crop_state(crop_key, sowing, day)
-            if st['stage'] is None:
-                continue
-            growing += 1
-            e = st['kc'] * c['et0']
-            etc += e
-            net += max(e - peff_day, 0.0)
-            doses.append(trigger * _raw(cs_awc_taw(awc_mm_per_m, st['zr']), st['p'], e))
-        if not growing:
-            return {'month': month, 'year': year, 'growing_days': 0}
-        dose = sum(doses) / len(doses)
-        gross = net / eff
-        return {
-            'month': month, 'year': year, 'growing_days': growing,
-            'et0_mm_day': round(c['et0'], 1),
-            'etc_mm': round(etc), 'rain_mm': round(c['rain_mean']),
-            'peff_mm': round(peff_day * growing),
-            'net_mm': round(net), 'gross_mm': round(gross),
-            'm3_per_ha': round(gross * 10), 'm3_farm': round(gross * 10 * area_ha),
-            'waterings': round(net / dose) if dose and net else 0,
-            'interval_days': (max(1, round(dose / (net / growing))) if net else None),
-            'dose_gross_mm': round(dose / eff, 1) if net else None,
-        }
+        return _month_need(crop_key, clim, year, month, sowing=sowing, awc_mm_per_m=awc_mm_per_m,
+                           eff=m['efficiency'], trigger=m['trigger'], area_ha=area_ha)
 
-    def add_month(y, mo, k):
-        mo2 = mo + k
-        return y + (mo2 - 1) // 12, (mo2 - 1) % 12 + 1
-
-    rows = [r for r in (month_need(*add_month(today.year, today.month, k))
+    rows = [r for r in (month_need(*_add_month(today.year, today.month, k))
                         for k in range(1, months + 1)) if r]
 
     # Rest of the season: current month's remainder is covered by the
@@ -609,7 +619,7 @@ def monthly_outlook(crop_key, clim, today, *, sowing_date=None, awc_mm_per_m=150
     season_gross = 0.0
     if crop['perennial'] or harvest:
         for k in range(1, 13):
-            y, mo = add_month(today.year, today.month, k)
+            y, mo = _add_month(today.year, today.month, k)
             if harvest and dt.date(y, mo, 1) > harvest:
                 break
             r = month_need(y, mo)
@@ -618,6 +628,77 @@ def monthly_outlook(crop_key, clim, today, *, sowing_date=None, awc_mm_per_m=150
     return {'months': rows, 'rest_of_season_gross_mm': round(season_gross),
             'rest_of_season_m3_farm': round(season_gross * 10 * area_ha),
             'climate_period': clim.get('_meta', {}).get('years')}
+
+
+def season_need(crop_key, clim, today, *, sowing_date=None, awc_mm_per_m=150.0,
+                method=DEFAULT_METHOD, area_ha=1.0):
+    """The crop's water need month by month over its season, from the
+    region's climatology, for the Water tab's season curve: an annual crop
+    from its sowing month to its harvest month, a perennial over the twelve
+    months from this one. Each row: month, year, stage (the month's main
+    growth stage), etc_mm (what the crop uses), rain_used_mm (the part rain
+    covers), net_mm (the rest, to irrigate), gross_mm (that, through the
+    irrigation method's losses), current (this month). None without a
+    climate or a season."""
+    if not clim:
+        return None
+    m = METHODS.get(method) or METHODS[DEFAULT_METHOD]
+    sowing, harvest = season_bounds(crop_key, sowing_date)
+    if cs.CROPS[crop_key]['perennial']:
+        first, count = (today.year, today.month), 12
+    elif sowing and harvest:
+        first = (sowing.year, sowing.month)
+        count = min((harvest.year - sowing.year) * 12 + harvest.month - sowing.month + 1, 12)
+    else:
+        return None
+    rows = []
+    for k in range(count):
+        y, mo = _add_month(*first, k)
+        r = _month_need(crop_key, clim, y, mo, sowing=sowing, awc_mm_per_m=awc_mm_per_m,
+                        eff=m['efficiency'], trigger=m['trigger'], area_ha=area_ha)
+        if not r or not r['growing_days']:
+            continue
+        rows.append({
+            'month': mo, 'year': y, 'stage': r['stage'], 'growing_days': r['growing_days'],
+            'etc_mm': r['etc_mm'], 'rain_used_mm': max(r['etc_mm'] - r['net_mm'], 0),
+            'net_mm': r['net_mm'], 'gross_mm': r['gross_mm'], 'm3_farm': r['m3_farm'],
+            'current': (y, mo) == (today.year, today.month),
+        })
+    return rows or None
+
+
+# ------------------------------------------------------------------ #
+# Watering calendar
+# ------------------------------------------------------------------ #
+
+def watering_calendar(crop_key, events, outlook, today, *, sowing_date=None,
+                      forecast_end=None, months=OUTLOOK_MONTHS):
+    """Dated waterings for the calendar: the forecast plan (exact dates and
+    doses), then, for the months after the forecast, dates spaced by the
+    month's typical interval and dose from the climatology (estimated).
+
+    Returns [{date, gross_mm, estimated}] sorted by date."""
+    out = [{'date': e['date'], 'gross_mm': e['gross_mm'], 'estimated': False} for e in events or []]
+    by_month = {(r['year'], r['month']): r for r in (outlook or {}).get('months') or []
+                if r.get('interval_days') and r.get('dose_gross_mm')}
+    if not by_month:
+        return out
+    end = forecast_end or today + dt.timedelta(days=FORECAST_DAYS - 1)
+    last = dt.date.fromisoformat(out[-1]['date']) if out else end
+    y, mo = today.year, today.month
+    stop_y, stop_m = divmod(mo - 1 + months, 12)
+    horizon = dt.date(y + stop_y, stop_m + 1, calendar.monthrange(y + stop_y, stop_m + 1)[1])
+    day = end + dt.timedelta(days=1)
+    while day <= horizon:
+        r = by_month.get((day.year, day.month))
+        if r is None or crop_state(crop_key, sowing_date, day)['stage'] is None:
+            day += dt.timedelta(days=1)
+            continue
+        if (day - last).days >= r['interval_days']:
+            out.append({'date': day.isoformat(), 'gross_mm': r['dose_gross_mm'], 'estimated': True})
+            last = day
+        day += dt.timedelta(days=1)
+    return out
 
 
 # ------------------------------------------------------------------ #
@@ -653,37 +734,49 @@ def activity_history(activities, today, sowing=None):
             'harvested_on': harvested}
 
 
-def farm_irrigation(farm, today=None, activities=None):
+def farm_irrigation(farm, today=None, activities=None, crop=None, sowing_date=None):
     """Everything the farmer page's Irrigation tab shows for one farm.
-    `activities`: the farm's FarmActivity rows (queried when omitted)."""
+    `activities`: the farm's FarmActivity rows (queried when omitted).
+
+    `crop` / `sowing_date`: plan another crop on the same parcel (soil,
+    weather, method, area). The farm's watering log belongs to its own crop,
+    so a different crop starts from a plan that is assumed followed."""
     today = today or dt.date.today()
-    if not farm.crop or farm.crop not in cs.CROPS:
+    crop_key = crop or farm.crop
+    if not crop_key or crop_key not in cs.CROPS:
         return {'available': False, 'reason': 'no_crop'}
-    if activities is None:
+    own = crop_key == farm.crop
+    if not own:
+        activities = []
+    elif activities is None:
         activities = recent_activities(farm, today)
 
     from .crop_management import default_sowing_date
-    crop = cs.CROPS[farm.crop]
+    crop_def = cs.CROPS[crop_key]
     sowing = None
     sowing_assumed = False
-    if not crop['perennial']:
-        sowing = farm.sowing_date
+    if not crop_def['perennial']:
+        sowing = sowing_date or (farm.sowing_date if own else None)
         if sowing is None:
-            sowing, sowing_assumed = default_sowing_date(farm.crop, today), True
+            sowing, sowing_assumed = default_sowing_date(crop_key, today), True
 
     method = farm.irrigation_method if farm.irrigation_method in METHODS else DEFAULT_METHOD
     awc, texture, soil_source = soil_awc(farm.soil, farm.region)
     area = float(farm.area_ha)
     flow = float(farm.irrigation_flow_m3h) if farm.irrigation_flow_m3h else None
+    irrigated = farm.irrigated or not own
+    last_irrigation = farm.last_irrigation_date if own else None
     common = {
-        'crop': farm.crop,
+        'crop': crop_key,
+        'farm_crop': farm.crop or None,
+        'crop_names': crop_def['names'],
         'method': method,
         'method_set': farm.irrigation_method in METHODS,
         'efficiency': METHODS[method]['efficiency'],
-        'irrigated': farm.irrigated,
+        'irrigated': irrigated,
         'area_ha': area,
         'flow_m3h': flow,
-        'last_irrigation': farm.last_irrigation_date.isoformat() if farm.last_irrigation_date else None,
+        'last_irrigation': last_irrigation.isoformat() if last_irrigation else None,
         'sowing_assumed': sowing_assumed,
         'soil': {'awc_mm_per_m': round(awc), 'texture_class': texture, 'source': soil_source},
         'water_supply_mm': float(farm.water_supply_mm) if farm.water_supply_mm is not None else None,
@@ -695,18 +788,23 @@ def farm_irrigation(farm, today=None, activities=None):
             clim = cs.region_climatology(farm.region)
         except Exception:
             logger.exception('Climatology failed for %s', farm.region)
-    outlook = monthly_outlook(farm.crop, clim, today, sowing_date=sowing, awc_mm_per_m=awc,
+    outlook = monthly_outlook(crop_key, clim, today, sowing_date=sowing, awc_mm_per_m=awc,
                               method=method, area_ha=area)
+    common['season_need'] = season_need(crop_key, clim, today, sowing_date=sowing,
+                                        awc_mm_per_m=awc, method=method, area_ha=area)
 
     history = activity_history(activities, today, sowing)
     weather = fetch_daily_water(float(farm.centroid_lat), float(farm.centroid_lon))
     plan = build_schedule(
-        farm.crop, weather or [], today, sowing_date=sowing, awc_mm_per_m=awc, method=method,
-        irrigated=farm.irrigated, last_irrigation=farm.last_irrigation_date,
+        crop_key, weather or [], today, sowing_date=sowing, awc_mm_per_m=awc, method=method,
+        irrigated=irrigated, last_irrigation=last_irrigation,
         area_ha=area, flow_m3h=flow, clim=clim, **history) if weather else None
     if plan is None:
         return {'available': False, 'reason': 'weather', 'outlook': outlook, **common}
-    return {'available': True, **common, **plan, 'outlook': outlook,
+    forecast_end = max((w['date'] for w in weather), default=None)
+    cal = watering_calendar(crop_key, plan['events'] if irrigated else [], outlook, today,
+                            sowing_date=sowing, forecast_end=forecast_end)
+    return {'available': True, **common, **plan, 'outlook': outlook, 'calendar': cal,
             'sources': {'weather': 'Open-Meteo (observed + forecast, FAO-56 ET0)',
                         'crop': 'FAO-56 Kc, rooting depth and depletion fraction',
                         'soil': 'ISRIC SoilGrids 2.0' if soil_source == 'parcel' else soil_source}}
