@@ -3141,3 +3141,33 @@ class RiskBreakdownTests(TestCase):
         self.assertEqual(strength(0.2), 'near normal')
         self.assertEqual(strength(1.5), 'clearly drier')
         self.assertEqual(strength(-2.5), 'strongly wetter')
+
+
+class BackupWaterWeatherTests(SimpleTestCase):
+    """weather_fallback.daily_water must always give the plan a row for today."""
+
+    def _day(self, d, et0):
+        return {'date': d, 'precip': 0.0, 'et0': et0, 'tmax': 20.0, 'tmin': 10.0, 'wind_kmh': 5.0}
+
+    def test_today_filled_when_met_norway_drops_it_late_in_the_day(self):
+        from .services import weather_fallback as wf
+        today = date(2026, 12, 9)
+        forecast = [self._day(today + timedelta(days=i), 2.0) for i in range(1, 6)]
+        past = [{'date': today - timedelta(days=i), 'precip': 0.0, 'et0': 1.0, 'tmax': 18.0,
+                 'wind': 4.0, 'precip_prob': None} for i in range(5, 0, -1)]
+        with mock.patch.object(wf, 'met_norway_days', return_value=(forecast, {})), \
+                mock.patch.object(wf, 'power_days', return_value=past):
+            rows = wf.daily_water(37.15, 9.65, 5, 16, today=today)
+        dates = [r['date'] for r in rows]
+        self.assertEqual(dates, [today + timedelta(days=i) for i in range(-5, 6)])
+        self.assertIsNotNone(next(r for r in rows if r['date'] == today)['et0'])
+
+    def test_today_filled_without_history(self):
+        from .services import weather_fallback as wf
+        today = date(2026, 12, 9)
+        forecast = [self._day(today + timedelta(days=i), 2.0) for i in range(1, 4)]
+        with mock.patch.object(wf, 'met_norway_days', return_value=(forecast, {})), \
+                mock.patch.object(wf, 'power_days', side_effect=RuntimeError('down')):
+            rows = wf.daily_water(37.15, 9.65, 5, 16, today=today)
+        self.assertEqual(rows[0]['date'], today)
+        self.assertEqual(rows[0]['et0'], 2.0)
