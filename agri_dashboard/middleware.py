@@ -3,6 +3,22 @@ from django.shortcuts import redirect
 from django.utils.deprecation import MiddlewareMixin
 
 
+class HeadNoBodyMiddleware:
+    """Answer HEAD requests without a body (RFC 9110). Render's health check
+    sends HEAD / every few seconds; with the full page attached gunicorn
+    drops it and logs a warning each time, burying the real warnings.
+    Headers (Content-Length included) stay those of the GET response."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.method == 'HEAD' and not response.streaming:
+            response.content = b''
+        return response
+
+
 class NoCacheHTMLMiddleware(MiddlewareMixin):
     """Mark HTML responses no-cache so browsers never serve stale pages.
 

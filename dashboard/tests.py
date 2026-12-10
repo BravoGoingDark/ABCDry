@@ -3141,3 +3141,82 @@ class RiskBreakdownTests(TestCase):
         self.assertEqual(strength(0.2), 'near normal')
         self.assertEqual(strength(1.5), 'clearly drier')
         self.assertEqual(strength(-2.5), 'strongly wetter')
+
+
+class BackupWaterWeatherTests(SimpleTestCase):
+    """weather_fallback.daily_water must always give the plan a row for today."""
+
+    def _day(self, d, et0):
+        return {'date': d, 'precip': 0.0, 'et0': et0, 'tmax': 20.0, 'tmin': 10.0, 'wind_kmh': 5.0}
+
+    def test_today_filled_when_met_norway_drops_it_late_in_the_day(self):
+        from .services import weather_fallback as wf
+        today = date(2026, 12, 9)
+        forecast = [self._day(today + timedelta(days=i), 2.0) for i in range(1, 6)]
+        past = [{'date': today - timedelta(days=i), 'precip': 0.0, 'et0': 1.0, 'tmax': 18.0,
+                 'wind': 4.0, 'precip_prob': None} for i in range(5, 0, -1)]
+        with mock.patch.object(wf, 'met_norway_days', return_value=(forecast, {})), \
+                mock.patch.object(wf, 'power_days', return_value=past):
+            rows = wf.daily_water(37.15, 9.65, 5, 16, today=today)
+        dates = [r['date'] for r in rows]
+        self.assertEqual(dates, [today + timedelta(days=i) for i in range(-5, 6)])
+        self.assertIsNotNone(next(r for r in rows if r['date'] == today)['et0'])
+
+    def test_today_filled_without_history(self):
+        from .services import weather_fallback as wf
+        today = date(2026, 12, 9)
+        forecast = [self._day(today + timedelta(days=i), 2.0) for i in range(1, 4)]
+        with mock.patch.object(wf, 'met_norway_days', return_value=(forecast, {})), \
+                mock.patch.object(wf, 'power_days', side_effect=RuntimeError('down')):
+            rows = wf.daily_water(37.15, 9.65, 5, 16, today=today)
+        self.assertEqual(rows[0]['date'], today)
+        self.assertEqual(rows[0]['et0'], 2.0)
+
+
+class HeadNoBodyTests(SimpleTestCase):
+    """HEAD answers carry the GET headers but no body (Render's health check)."""
+
+    def test_head_drops_body_keeps_length(self):
+        from django.http import HttpResponse
+        from agri_dashboard.middleware import HeadNoBodyMiddleware
+        page = HttpResponse(b'<html>hello</html>')
+        page['Content-Length'] = '18'
+        rf = RequestFactory()
+        head = HeadNoBodyMiddleware(lambda r: page)(rf.head('/'))
+        self.assertEqual(head.content, b'')
+        self.assertEqual(head['Content-Length'], '18')
+        get = HeadNoBodyMiddleware(lambda r: HttpResponse(b'body'))(rf.get('/'))
+        self.assertEqual(get.content, b'body')
+
+
+class SeasonNeedTests(SimpleTestCase):
+    """The Water tab's season curve: the crop's need month by month."""
+
+    clim = {m: {'rain_mean': 30.0, 'rain_p25': 15.0, 'tmean': 18.0, 'et0': 4.0} for m in range(1, 13)}
+
+    def test_annual_crop_spans_sowing_to_harvest_with_stages(self):
+        from .services import irrigation_schedule as ir
+        from .services import crop_suitability as cs
+        sowing = date(2026, 11, 15)
+        rows = ir.season_need('wheat', self.clim, date(2026, 12, 9), sowing_date=sowing)
+        harvest = sowing + timedelta(days=sum(cs.CROPS['wheat']['stages']))
+        self.assertEqual((rows[0]['year'], rows[0]['month']), (2026, 11))
+        self.assertEqual((rows[-1]['year'], rows[-1]['month']), (harvest.year, harvest.month))
+        self.assertEqual(rows[0]['stage'], 'initial')
+        self.assertIn('mid', [r['stage'] for r in rows])
+        self.assertEqual([r['current'] for r in rows].count(True), 1)
+        for r in rows:  # need = what rain covers + what is left to irrigate
+            self.assertEqual(r['etc_mm'], r['rain_used_mm'] + r['net_mm'])
+            self.assertGreaterEqual(r['gross_mm'], r['net_mm'])
+
+    def test_perennial_covers_twelve_months_from_now(self):
+        from .services import irrigation_schedule as ir
+        rows = ir.season_need('olive', self.clim, date(2026, 12, 9))
+        self.assertEqual(len(rows), 12)
+        self.assertTrue(rows[0]['current'])
+        self.assertEqual((rows[1]['year'], rows[1]['month']), (2027, 1))
+
+    def test_no_climate_or_no_sowing_gives_nothing(self):
+        from .services import irrigation_schedule as ir
+        self.assertIsNone(ir.season_need('olive', None, date(2026, 12, 9)))
+        self.assertIsNone(ir.season_need('wheat', self.clim, date(2026, 12, 9)))

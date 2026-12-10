@@ -6,6 +6,7 @@ import 'package:apwrs_farmer/auth_widgets.dart' show AuthField;
 import 'package:apwrs_farmer/format.dart';
 import 'package:apwrs_farmer/geo.dart';
 import 'package:apwrs_farmer/i18n.dart';
+import 'package:apwrs_farmer/season_need_chart.dart';
 import 'package:apwrs_farmer/screens/boundary_screen.dart';
 import 'package:apwrs_farmer/screens/crop_tab.dart';
 import 'package:apwrs_farmer/screens/farm_settings_screen.dart';
@@ -187,6 +188,32 @@ void main() {
     ],
     'protection_notice': 'Follow the label.',
   };
+
+  testWidgets('the season curve reads this month, and another month on tap', (tester) async {
+    Map month(int m, String stage, int etc, int rain, {bool current = false}) => {
+          'month': m, 'year': m >= 11 ? 2026 : 2027, 'stage': stage, 'etc_mm': etc,
+          'rain_used_mm': rain, 'net_mm': etc - rain, 'gross_mm': ((etc - rain) / .75).round(),
+          'm3_farm': 100, 'current': current,
+        };
+    final months = [
+      month(11, 'initial', 20, 20),
+      month(12, 'development', 35, 30, current: true),
+      month(1, 'mid', 60, 25),
+      month(2, 'mid', 80, 20),
+      month(3, 'late', 70, 10),
+    ];
+    await tester.pumpWidget(host(SeasonNeedChart(months: months)));
+    expect(find.text('This month'), findsOneWidget);
+    expect(find.text('Growth'), findsOneWidget); // December's stage
+    expect(find.text('35 mm'), findsOneWidget); // December's need
+    // Tap the last month (March): ripening, 60 mm to irrigate.
+    final chart = tester.getRect(find.byType(CustomPaint).last);
+    await tester.tapAt(Offset(chart.right - 20, chart.center.dy));
+    await tester.pump();
+    expect(find.text('This month'), findsNothing);
+    expect(find.text('Ripening'), findsOneWidget);
+    expect(find.text('60 mm'), findsOneWidget);
+  });
 
   testWidgets('the crop plan shows the calendar, fertiliser for the farm and pests', (tester) async {
     await tester.pumpWidget(host(CropPlanView(plan: plan)));

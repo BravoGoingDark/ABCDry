@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../format.dart';
 import '../i18n.dart';
+import '../irrigation_calendar.dart';
+import '../season_need_chart.dart';
+import '../soil_water_chart.dart';
 import '../widgets.dart';
 
 /// Water: when and how much, the water in the soil, and what skipping costs.
@@ -46,6 +49,24 @@ class _WaterTabState extends State<WaterTab> {
         Text(value, style: hl(17, weight: FontWeight.w700)),
       ]);
 
+  /// The crop's water need month by month over its season, if the server sent it.
+  Widget? _seasonCard(Map<String, dynamic> d) {
+    final months = ((d['season_need'] as List?) ?? const []).cast<Map>();
+    if (months.isEmpty) return null;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t('seasonNeed'), style: hl(15, weight: FontWeight.w700)),
+          const SizedBox(height: 2),
+          Text(t('seasonNeedHint'), style: const TextStyle(fontSize: 12, color: kSubtle)),
+          const SizedBox(height: 10),
+          SeasonNeedChart(months: months),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<dynamic>(
@@ -60,6 +81,10 @@ class _WaterTabState extends State<WaterTab> {
                 child: ListTile(
                     leading: const Icon(Icons.info_outline),
                     title: Text(t(d['reason'] == 'no_crop' ? 'noCropSet' : 'weatherDown')))),
+            // No crop yet: the farmer can still see when a plant would need water here.
+            if (d['reason'] == 'no_crop') IrrigationCalendar(farmId: widget.farmId, farmPlan: d),
+            // The season curve comes from the climate, so it shows even without a forecast.
+            if (_seasonCard(d) case final card?) card,
           ]);
         }
         final now = Map<String, dynamic>.from(d['now'] as Map);
@@ -172,6 +197,20 @@ class _WaterTabState extends State<WaterTab> {
                   ]),
                 ),
               ),
+            if (code != 'no_crop' && ((d['days'] as List?)?.length ?? 0) > 1)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t('soilCurve'), style: hl(15, weight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(t('soilCurveHint'), style: const TextStyle(fontSize: 12, color: kSubtle)),
+                    const SizedBox(height: 10),
+                    SoilWaterChart(days: (d['days'] as List).cast<Map>(), stressPct: now['stress_pct'] as num?),
+                  ]),
+                ),
+              ),
+            if (_seasonCard(d) case final card?) card,
             if (sc != null && d['irrigated'] == true && code != 'no_crop')
               Row(children: [
                 Expanded(child: _scenario(t('followPlan'), Map<String, dynamic>.from(sc['follow'] as Map), false)),
@@ -196,6 +235,7 @@ class _WaterTabState extends State<WaterTab> {
                 ]),
               ),
             ],
+            IrrigationCalendar(farmId: widget.farmId, farmPlan: d),
             const SizedBox(height: 12),
             FilledButton.icon(
               icon: const Icon(Icons.water_drop),
