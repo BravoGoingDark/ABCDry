@@ -381,7 +381,17 @@ def farm_irrigation_api(request, farm_id):
         return JsonResponse({'error': _('Farm not found.')}, status=404)
     from ..services.irrigation_schedule import farm_irrigation
     from ..services.task_text_msgids import TEXTS
-    data = farm_irrigation(farm)
+    # ?crop= plans another crop on this parcel (the calendar's crop picker).
+    crop = request.GET.get('crop') or None
+    if crop is not None and crop not in CROPS:
+        return JsonResponse({'error': _('Choose a crop.')}, status=400)
+    sowing = None
+    if request.GET.get('sowing_date'):
+        try:
+            sowing = dt.date.fromisoformat(request.GET['sowing_date'])
+        except ValueError:
+            return JsonResponse({'error': _('sowing_date must be YYYY-MM-DD')}, status=400)
+    data = farm_irrigation(farm, crop=crop, sowing_date=sowing)
     # Tips also come written out in the user's language (for the mobile app).
     for event in data.get('events') or []:
         event['tips_text'] = [_(TEXTS['tip_' + t]) for t in event.get('tips') or [] if 'tip_' + t in TEXTS]
