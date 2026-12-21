@@ -1,43 +1,69 @@
-"""Load the shared reference data (regions, climate grid, sensors...) into an
-EMPTY database. Safe to run on every start: it does nothing once data exists,
-and it never touches users."""
+"""Make the database's reference data (regions, climate grid, sensors, crops,
+forecasts...) match data/render_seed.json.gz.
+
+Runs once per seed version: a marker table remembers the seed's hash, so a
+restart does nothing and a new seed file replaces the old reference data.
+Users, profiles and farms are never touched."""
 import gzip
+import hashlib
 import os
 import tempfile
 
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
-
-from dashboard.models import (
-    CropType, DataImportLog, DroughtGridForecast, Farm, GridCellClimate,
-    IrrigationMethod, ObservationYear, Region, Sensor)
+from django.db import connection
 
 SEED = os.path.join(settings.BASE_DIR, 'data', 'render_seed.json.gz')
+MARKER = 'dashboard_seed_marker'
+
+
+def seed_hash():
+    with open(SEED, 'rb') as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def _marker_get():
+    with connection.cursor() as cur:
+        cur.execute(f'CREATE TABLE IF NOT EXISTS {MARKER} (k varchar(20) PRIMARY KEY, v varchar(80))')
+        cur.execute(f"SELECT v FROM {MARKER} WHERE k = 'seed'")
+        row = cur.fetchone()
+    return row[0] if row else None
+
+
+def _marker_set(value):
+    with connection.cursor() as cur:
+        cur.execute(f"DELETE FROM {MARKER} WHERE k = 'seed'")
+        cur.execute(f"INSERT INTO {MARKER} (k, v) VALUES ('seed', %s)", [value])
+
+
+def run(stdout=None, style=None):
+    """Load the seed if this database has not got this version. Returns a status."""
+    from dashboard.models import (
+        CropType, DataImportLog, DroughtGridForecast, GridCellClimate,
+        IrrigationMethod, ObservationYear, Region, Sensor)
+    if not os.path.exists(SEED):
+        return 'no seed file'
+    digest = seed_hash()[:64]
+    if _marker_get() == digest:
+        return 'already loaded'
+    # Reference data only. Deleting regions never deletes farms (SET_NULL).
+    for model in (GridCellClimate, DataImportLog, DroughtGridForecast, Sensor,
+                  Region, ObservationYear, CropType, IrrigationMethod):
+        model.objects.all().delete()
+    with gzip.open(SEED, 'rb') as src, tempfile.NamedTemporaryFile(
+            suffix='.json', delete=False) as tmp:
+        tmp.write(src.read())
+    try:
+        call_command('loaddata', tmp.name, verbosity=0)
+    finally:
+        os.unlink(tmp.name)
+    _marker_set(digest)
+    return f'loaded {Region.objects.count()} regions'
 
 
 class Command(BaseCommand):
-    help = 'Load data/render_seed.json.gz when the database has no grid climate data yet.'
+    help = 'Load data/render_seed.json.gz once per version (never touches users).'
 
     def handle(self, *args, **options):
-        # A database that already holds grid data or farms is in use: leave it.
-        if GridCellClimate.objects.exists() or Farm.objects.exists():
-            self.stdout.write('seed_render_data: data already present, skipped.')
-            return
-        if not os.path.exists(SEED):
-            self.stdout.write(self.style.WARNING(f'seed_render_data: {SEED} not found.'))
-            return
-        # Fresh database: migrations create a few default regions/crops whose ids
-        # differ from the seed's, so clear the reference tables (never users).
-        for model in (DataImportLog, DroughtGridForecast, Sensor, Region,
-                      ObservationYear, CropType, IrrigationMethod):
-            model.objects.all().delete()
-        with gzip.open(SEED, 'rb') as src, tempfile.NamedTemporaryFile(
-                suffix='.json', delete=False) as tmp:
-            tmp.write(src.read())
-        try:
-            call_command('loaddata', tmp.name, verbosity=0)
-        finally:
-            os.unlink(tmp.name)
-        self.stdout.write(self.style.SUCCESS(
-            f'seed_render_data: loaded {Region.objects.count()} regions.'))
+        self.stdout.write(f'seed_render_data: {run()}.')

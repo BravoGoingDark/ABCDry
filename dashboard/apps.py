@@ -26,9 +26,22 @@ def create_default_superuser(sender, **kwargs):
                        'or run "manage.py changepassword %s".', username, username)
 
 
+def seed_reference_data(sender, **kwargs):
+    """On Render only: load data/render_seed.json.gz after every migrate, so the
+    site shows the same reference data as the developer's machine. Idempotent."""
+    if not os.getenv('RENDER'):
+        return
+    try:
+        from .management.commands.seed_render_data import run
+        logger.info('seed_render_data: %s', run())
+    except Exception:                                   # never block a deploy
+        logger.exception('seed_render_data failed')
+
+
 class DashboardConfig(AppConfig):
     default_auto_field = 'django.db.models.BigAutoField'
     name = 'dashboard'
 
     def ready(self):
         post_migrate.connect(create_default_superuser, sender=self)
+        post_migrate.connect(seed_reference_data, sender=self)
