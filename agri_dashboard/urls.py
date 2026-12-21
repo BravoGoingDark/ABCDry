@@ -15,8 +15,32 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.http import JsonResponse
 from django.urls import include, path
+from django.views.defaults import page_not_found, server_error
 from django.views.i18n import set_language
+
+from agri_dashboard.middleware import LoginRequiredMiddleware
+
+
+def not_found(request, exception=None):
+    """404 in JSON on API paths (the mobile app parses every API answer as
+    JSON; a malformed id such as /farmer/api/farms/%20/ matches no route)."""
+    if request.path.startswith(LoginRequiredMiddleware.API_PREFIXES):
+        return JsonResponse({'error': 'Not found.'}, status=404)
+    return page_not_found(request, exception)
+
+
+def server_failed(request):
+    """500 in JSON on API paths (seen while the database was down: the app got
+    an HTML error page it could not parse)."""
+    if request.path.startswith(LoginRequiredMiddleware.API_PREFIXES):
+        return JsonResponse({'error': 'Server error. Try again in a moment.'}, status=500)
+    return server_error(request)
+
+
+handler404 = not_found
+handler500 = server_failed
 
 urlpatterns = [
     path('admin/', admin.site.urls),

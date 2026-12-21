@@ -8,7 +8,21 @@ from django.utils import timezone
 from ..models import Region, Sensor, SoilProbeReading
 from ..services import smartfarm
 from zoneinfo import ZoneInfo
-from .utils import _haversine_distance
+from .utils import _check_data_permission, _haversine_distance
+
+
+def _sensor_denied():
+    # Sensors are shared monitoring infrastructure: viewers (read-only) may
+    # not add, move or retire them, and subadmins only in their own region.
+    return JsonResponse({"error": "You do not have permission to modify sensors."}, status=403)
+
+
+def _coordinate(value, limit):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if -limit <= number <= limit else None
 
 
 def sensor_network_view(request):
@@ -161,11 +175,14 @@ def sensor_ingest_api(request):
     """Register a new sensor pin."""
     try:
         data = json.loads(request.body)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"error": "Invalid JSON"}, status=400)
-    lat = data.get("latitude")
-    lng = data.get("longitude")
-    name = data.get("name", "").strip()
+    if not isinstance(data, dict):
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+    lat = _coordinate(data.get("latitude"), 90)
+    lng = _coordinate(data.get("longitude"), 180)
+    name = data.get("name") or ""
+    name = name.strip() if isinstance(name, str) else ""
     sensor_type = data.get("sensor_type", "custom")
     radius = data.get("coverage_radius_km", 10)
     description = data.get("description", "")
@@ -183,7 +200,9 @@ def sensor_ingest_api(request):
         if dist < nearest_dist:
             nearest_dist = dist
             nearest = region
-    
+    if not _check_data_permission(request, nearest.id if nearest else None):
+        return _sensor_denied()
+
     sensor = Sensor.objects.create(
         name=name,
         sensor_type=sensor_type,
@@ -254,20 +273,26 @@ def sensor_edit_api(request, pk):
         s = Sensor.objects.get(pk=pk)
     except Sensor.DoesNotExist:
         return JsonResponse({"error": "Sensor not found"}, status=404)
+    if not _check_data_permission(request, s.region_id):
+        return _sensor_denied()
     try:
         data = json.loads(request.body)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+    if not isinstance(data, dict):
         return JsonResponse({"error": "Invalid JSON"}, status=400)
     if "name" in data:
-        name = data["name"].strip()
+        name = data["name"].strip() if isinstance(data["name"], str) else ""
         if name:
             s.name = name
     if "sensor_type" in data:
         s.sensor_type = data["sensor_type"]
-    if "latitude" in data and data["latitude"] is not None:
-        s.latitude = data["latitude"]
-    if "longitude" in data and data["longitude"] is not None:
-        s.longitude = data["longitude"]
+    for field, limit in (("latitude", 90), ("longitude", 180)):
+        if field in data and data[field] is not None:
+            value = _coordinate(data[field], limit)
+            if value is None:
+                return JsonResponse({"error": f"{field} must be a number"}, status=400)
+            setattr(s, field, value)
     if "coverage_radius_km" in data:
         s.coverage_radius_km = data["coverage_radius_km"]
     if "description" in data:
@@ -291,6 +316,8 @@ def sensor_delete_api(request, pk):
         s = Sensor.objects.get(pk=pk)
     except Sensor.DoesNotExist:
         return JsonResponse({"error": "Sensor not found"}, status=404)
+    if not _check_data_permission(request, s.region_id):
+        return _sensor_denied()
     s.is_active = False
     s.save()
     return JsonResponse({"success": True})

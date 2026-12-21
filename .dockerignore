@@ -1,0 +1,31 @@
+# Keep secrets, local environments and build output out of the image
+# (the Dockerfile does `COPY . /app`).
+.git
+.env
+.env.*
+!.env.example
+.venv*
+venv
+**/__pycache__
+**/*.pyc
+db.sqlite3
+*.sqlite3
+staticfiles
+graphify-out
+mobile/build
+mobile/.dart_tool
+mobile/android/.gradle
+node_modules
+tests/qa/artifacts
+*.log
+backups
+tilecache
+artifacts
+logs
+.ruff_cache
+.claude
+voice_samples
+*.mp4
+*.pptx
+*.docx
+data/seas5

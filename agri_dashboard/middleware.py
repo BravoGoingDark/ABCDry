@@ -42,6 +42,8 @@ class LoginRequiredMiddleware:
     Whitelist includes: LOGIN_URL, '/logout/', admin path, static and media files, and i18n.
     """
 
+    API_PREFIXES = ('/api/', '/farmer/api/', '/assistant/chat/')
+
     def __init__(self, get_response):
         self.get_response = get_response
         self.exempt_prefixes = [
@@ -64,7 +66,9 @@ class LoginRequiredMiddleware:
         self.exact_exempt.add('/signup/')
         self.exact_exempt.add('/api/drought-prediction/')
         self.exact_exempt.add('/api/live-metrics/')
-        self.exact_exempt.add('/api/submit-metrics/')
+        # /api/submit-metrics/ is NOT exempt: it writes rows, and its only
+        # client is the signed-in data-ingestion page. Exempt, it accepted
+        # anonymous submissions (recorded as "Anonymous").
         self.exact_exempt.add('/accounts/login/')
         # Django's default post-login redirect target — prevent redirect loops
         self.exact_exempt.add('/accounts/profile/')
@@ -90,6 +94,13 @@ class LoginRequiredMiddleware:
         # If user is authenticated, proceed
         if getattr(request, 'user', None) and request.user.is_authenticated:
             return self.get_response(request)
+
+        # JSON clients (the phone app, the pages' fetch() calls) get a JSON
+        # 401 they can act on; a redirect to the HTML login page was parsed
+        # as a broken response.
+        if path.startswith(self.API_PREFIXES):
+            from django.http import JsonResponse
+            return JsonResponse({'error': 'Authentication required.'}, status=401)
 
         # Otherwise redirect to login page
         return redirect(getattr(settings, 'LOGIN_URL', '/login/'))

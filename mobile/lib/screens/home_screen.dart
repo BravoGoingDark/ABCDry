@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../farm_map.dart';
 import '../format.dart';
 import '../i18n.dart';
+import '../next_actions.dart';
 import 'boundary_screen.dart';
 import 'chat_tab.dart';
 import 'crop_tab.dart';
@@ -76,8 +78,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _account(String value, Map<String, dynamic>? farm) async {
     if (value == 'settings' && farm != null) {
       await _openSettings(farm);
-    } else if (value == 'log' && _farmId != null) {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => LogScreen(farmId: _farmId!)));
+    } else if (value == 'log' && farm != null) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => LogScreen(farmId: farm['id'] as int)));
     } else if (value == 'add') {
       await _addFarm();
     } else if (value == 'logout') {
@@ -119,7 +121,20 @@ class _HomeScreenState extends State<HomeScreen> {
             _FarmTitle(farm: farm, onEdit: () => _openSettings(farm!)),
             Expanded(
               child: IndexedStack(index: _tab, children: [
-                TodayTab(key: ValueKey('today$k'), farmId: id),
+                TodayTab(
+                    key: ValueKey('today$k'),
+                    farmId: id,
+                    header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      FarmMapCard(farms: farms, farm: farm),
+                      NextActions(
+                        farm: farm,
+                        onOpen: (tab) => setState(() => _tab = switch (tab) {
+                              ActionTab.water => 1,
+                              ActionTab.crop => 2,
+                              ActionTab.weather => 3,
+                            }),
+                      ),
+                    ])),
                 WaterTab(key: ValueKey('water$k'), farmId: id),
                 CropTab(key: ValueKey('crop$k'), farm: farm, onFarmChanged: _farmChanged),
                 WeatherTab(key: ValueKey('weather$k'), farmId: id),

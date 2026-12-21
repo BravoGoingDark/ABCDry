@@ -130,7 +130,7 @@ class Command(BaseCommand):
     def _kelvin_to_c(v):
         return None if v is None else round(float(v) - 273.15, 2)
 
-    def _to_row(self, feat):
+    def _to_row(self, feat, lat=None):
         """Convert one server-side Feature dict into a ClimateMetrics row dict."""
         p = feat['properties']
         y, m = p['month'].split('-')[:2]
@@ -155,13 +155,18 @@ class Command(BaseCommand):
         wind = None
         u, v = p.get('u'), p.get('v')
         if u is not None and v is not None:
-            wind = round(math.sqrt(float(u) ** 2 + float(v) ** 2), 2)
+            # Stored at 2 m (FAO-56 Eq. 47), like the station rows of ClimateMetrics.
+            wind = round(math.sqrt(float(u) ** 2 + float(v) ** 2) * 4.87 / math.log(67.8 * 10 - 5.42), 2)
 
         solar_mj = num('ssrd', 1e-6)  # J/m2/day mean -> MJ/m2/day
         et0 = None
         if None not in (tmean, wind, solar_mj, rh):
             solar_wm2 = solar_mj / 0.0864 if solar_mj > 0 else 0
-            et0 = round(calculate_et0(tmean, wind, solar_wm2, rh), 2)
+            # Monthly means of ERA5-Land daily values: radiation geometry at mid-month.
+            et0 = calculate_et0(tmean, wind, solar_wm2, rh, lat_deg=lat,
+                                doy=date(d.year, d.month, 15).timetuple().tm_yday,
+                                tmax_c=tmax, tmin_c=tmin, wind_height_m=2.0)
+            et0 = None if math.isnan(et0) else round(et0, 2)
 
         rain_raw = p.get('rain')
         rainfall = None if rain_raw is None or float(rain_raw) <= -9998 else round(float(rain_raw), 2)
@@ -221,7 +226,7 @@ class Command(BaseCommand):
                         f'  chunk {chunk[0]}..{chunk[-1]} failed: {exc}'))
                     continue
 
-                rows = [self._to_row(f) for f in feats]
+                rows = [self._to_row(f, lat) for f in feats]
                 if options['dry_run']:
                     self.stdout.write(f'  [dry-run] {len(rows)} rows; first: {rows[0] if rows else {}}')
                     total += len(rows)

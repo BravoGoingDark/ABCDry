@@ -686,6 +686,11 @@ def _lakes_by_region():
     }
 
 
+def _navbar_lakes():
+    """The navbar offers one country (Tunisia) and one location (Lake Ichkeul)."""
+    return {"tunisia": [lake for lake in _lakes_by_region()["tunisia"] if lake["key"] == "ichkeul"]}
+
+
 def _dashboard_js_i18n():
     return {
         "map_centered_on": _("Map centered on __PLACE__."),
@@ -829,48 +834,6 @@ def _year_months(queryset, field, n=12):
     return labels
 
 
-# ============== PREDICTION HELPERS ==============
-
-def _prediction_warning_block(validation_metrics):
-    """Operational vs trend-only horizon status derived from walk-forward skill.
-
-    The +7d / +30d values served come from the forecast-augmented SPI-3 method,
-    so their confidence is taken from that method's backtest (realistic scenario:
-    3 real days for +7d, 7 real days for +30d), falling back to the XGBoost F1.
-    """
-    if hasattr(validation_metrics, 'validation_metrics'):
-        metrics = validation_metrics.validation_metrics or {}
-    elif isinstance(validation_metrics, dict):
-        metrics = validation_metrics
-    else:
-        metrics = {}
-
-    spi = metrics.get('spi_forecast') or {}
-
-    def conf(m, fallback):
-        f1 = (m or {}).get('drought_f1')
-        return round(f1 * 100) if isinstance(f1, (int, float)) else fallback
-
-    def spi_conf(horizon, mode, fallback):
-        m = (((spi.get(horizon) or {}).get('scenarios')) or {}).get(mode)
-        f1 = (m or {}).get('drought_f1')
-        if isinstance(f1, (int, float)) and f1 > 0:
-            return round(f1 * 100)
-        return fallback
-
-    return {
-        'today': {'status': 'operational', 'confidence_pct': conf(metrics.get('nowcast'), 80)},
-        'day_7': {'status': 'operational',
-                  'confidence_pct': spi_conf('7', 'forecast3_plus_clim',
-                                             conf(metrics.get('forecast_7d'), 55))},
-        'day_30': {'status': 'trend_only',
-                   'confidence_pct': spi_conf('30', 'forecast7_plus_clim',
-                                              conf(metrics.get('forecast_30d'), 40))},
-        'note': ('The 7-day horizon is operational. The 30-day figure is trend-only: it reflects '
-                 'the GFS rainfall forecast blended with climatology, not a firm prediction.'),
-    }
-
-
 def _get_region_stations(region, year=None):
     """Return station coordinates and their latest metrics for the given region.
 
@@ -892,6 +855,13 @@ def _get_region_stations(region, year=None):
             year_num = int(str(year.label if hasattr(year, 'label') else year).split()[0])
         except (ValueError, AttributeError):
             year_num = None
+
+    # A station inside the Ichkeul grid takes the risk of its grid cell, so the
+    # markers show the same forecast as the risk cards and the Forecast map.
+    from ..models import DroughtGridForecast
+    from ..services import grid_risk
+    grid_run = DroughtGridForecast.objects.first()
+    grid_view = grid_risk.headline_view(grid_run.payload) if grid_run else None
 
     for idx, sp in enumerate(sample_points, start=1):
         try:
@@ -925,6 +895,10 @@ def _get_region_stations(region, year=None):
         from ..services.assistant_brain import _score_from_spei
         index_val = spei_val if spei_val is not None else spi_val
         st_risk = _score_from_spei(index_val) if index_val is not None else None
+        cell = grid_risk.cell_headline(grid_run.payload, s_lat, s_lon, *grid_view) if grid_run else None
+        st_level = None
+        if cell and cell['score'] is not None:
+            st_risk, st_level = cell['score'], cell['level']
 
         temp_c = float(cm.temperature_mean_c) if cm and cm.temperature_mean_c is not None else None
         rain_mm = float(cm.rainfall_mm) if cm and cm.rainfall_mm is not None else None
@@ -947,6 +921,11 @@ def _get_region_stations(region, year=None):
             'spi': spi_val,
             'severity': severity,
             'risk_score': st_risk,
+            'risk_level': st_level,
+            'risk_spei': cell['spei'] if cell else None,
+            'risk_source': ('grid_cell' if cell and cell['score'] is not None
+                            else 'station_spei' if st_risk is not None else None),
+            'grid_cell': cell['cell'] if cell else None,
             'date': date_str,
         })
 

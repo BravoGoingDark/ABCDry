@@ -480,126 +480,6 @@ class DataImportLog(models.Model):
         return f"{self.metric_type} - {self.source} - {self.import_date}"
 
 
-# ============== PREDICTION ENGINE OUTPUTS ==============
-class DroughtPrediction(models.Model):
-    id = models.BigAutoField(primary_key=True, db_column='prediction_id')
-    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='drought_predictions')
-    year = models.ForeignKey(ObservationYear, on_delete=models.CASCADE)
-    prediction_date = models.DateField(auto_now_add=True)
-    generated_at = models.DateTimeField(auto_now_add=True)
-    model_version = models.CharField(max_length=50, default='v1')
-
-    current_risk_score = models.DecimalField(max_digits=5, decimal_places=1)
-    risk_7day = models.DecimalField(max_digits=5, decimal_places=1)
-    risk_30day = models.DecimalField(max_digits=5, decimal_places=1)
-
-    soil_moisture_today_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    soil_moisture_7day_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    soil_moisture_30day_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-
-    drivers = models.JSONField(default=dict, blank=True)
-    explanation = models.TextField(blank=True)
-    source_window_days = models.IntegerField(default=30)
-    model_trained_at = models.DateTimeField(null=True, blank=True)
-    validation_metrics = models.JSONField(default=dict, blank=True)
-    forecast_rain_7d_mm = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
-    forecast_rain_30d_mm = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
-    rainfall_forecast = models.JSONField(default=dict, blank=True)
-
-    class Meta:
-        db_table = 'drought_predictions'
-        ordering = ['-generated_at']
-        indexes = [
-            models.Index(fields=['region', 'year', '-generated_at']),
-        ]
-
-    def __str__(self):
-        return f"Prediction - {self.region} - {self.prediction_date}"
-
-
-# ============== SPEI FORECAST (monthly drought outlook) ==============
-class SpeiForecast(models.Model):
-    """Monthly SPEI-based drought outlook from the SPEI + XGBoost pipeline.
-
-    One row per region per run: predictions of SPEI-3 one month (T+1) and
-    three months (T+3) ahead, converted to risk scores/levels/recommendations.
-    """
-    id = models.BigAutoField(primary_key=True, db_column='forecast_id')
-    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='spei_forecasts')
-    year = models.ForeignKey(ObservationYear, on_delete=models.SET_NULL, null=True, blank=True, related_name='spei_forecasts')
-    generated_at = models.DateTimeField(auto_now_add=True)
-    feature_month = models.DateField(help_text='First day of the month whose data was used as model input')
-    target_month_t1 = models.DateField(help_text='First day of the month covered by the T+1 forecast')
-    target_month_t3 = models.DateField(help_text='First day of the month covered by the T+3 forecast')
-    spei_t1 = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, help_text='Predicted SPEI-3 at T+1')
-    spei_t3 = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, help_text='Predicted SPEI-3 at T+3')
-    score_t1 = models.IntegerField(null=True, blank=True, help_text='Risk score 0-100 for T+1')
-    score_t3 = models.IntegerField(null=True, blank=True, help_text='Risk score 0-100 for T+3')
-    level_t1 = models.CharField(max_length=20, blank=True)
-    level_t3 = models.CharField(max_length=20, blank=True)
-    recommendations_t1 = models.JSONField(default=list, blank=True)
-    recommendations_t3 = models.JSONField(default=list, blank=True)
-    top_drivers = models.JSONField(default=dict, blank=True)
-    validation_metrics = models.JSONField(default=dict, blank=True)
-    model_version = models.CharField(max_length=50, default='spei-xgb-v1')
-    prob_drought_t1 = models.FloatField(null=True, blank=True, help_text='Classifier probability of any drought at T+1 (0-1)')
-    prob_drought_t3 = models.FloatField(null=True, blank=True, help_text='Classifier probability of any drought at T+3 (0-1)')
-
-    class Meta:
-        db_table = 'spei_forecasts'
-        ordering = ['-generated_at']
-        indexes = [
-            models.Index(fields=['region', '-generated_at']),
-        ]
-        constraints = [
-            # One published T+1 forecast per region per feature month. Re-issues
-            # must go to a separate run archive, never overwrite the forecast
-            # that users actually saw and that verification scores.
-            models.UniqueConstraint(
-                fields=['region', 'feature_month', 'target_month_t1'],
-                name='uniq_speiforecast_region_feature_target_t1',
-            ),
-        ]
-
-    def __str__(self):
-        return f'SPEI forecast - {self.region} - {self.feature_month}'
-
-
-# ============== FORECAST VERIFICATION (live scoreboard) ==============
-class SpeiVerification(models.Model):
-    """Monthly verification of a stored SPEI forecast against observed SPEI.
-
-    One row per (region, horizon, target month) once the target month has
-    completed and its observed SPEI-3 exists. Feeds the live reliability
-    scoreboard: % of drought flags that were correct, level exactness, etc.
-    """
-    id = models.BigAutoField(primary_key=True, db_column='verification_id')
-    region = models.ForeignKey(Region, on_delete=models.CASCADE, related_name='spei_verifications')
-    forecast = models.ForeignKey(SpeiForecast, on_delete=models.SET_NULL, null=True, blank=True, related_name='verifications')
-    horizon = models.SmallIntegerField(help_text='1 or 3 (months ahead)')
-    target_month = models.DateField(help_text='First day of the verified month')
-    predicted_level = models.CharField(max_length=20, blank=True)
-    predicted_spei = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    predicted_prob = models.FloatField(null=True, blank=True)
-    drought_predicted = models.BooleanField(default=False)
-    drought_actual = models.BooleanField(default=False)
-    flag_correct = models.BooleanField(help_text='Drought flag matched reality')
-    level_exact = models.BooleanField(default=False)
-    actual_spei = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    actual_level = models.CharField(max_length=20, blank=True)
-    verified_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        db_table = 'spei_verifications'
-        ordering = ['-verified_at']
-        unique_together = ('region', 'horizon', 'target_month')
-        indexes = [
-            models.Index(fields=['region', 'horizon', '-target_month']),
-        ]
-
-    def __str__(self):
-        return f'{self.region} T+{self.horizon} {self.target_month}: {"OK" if self.flag_correct else "MISS"}'
-
 
 # ============== USER PROFILE & RBAC ==============
 
@@ -805,6 +685,8 @@ class GridCellClimate(models.Model):
     wind_ms = models.FloatField(null=True, blank=True, help_text='10 m wind speed')
     solar_mj = models.FloatField(null=True, blank=True, help_text='Downward shortwave, MJ/m2/day')
     soil_moisture = models.FloatField(null=True, blank=True, help_text='m3/m3, mean of ERA5-Land layers 1-2')
+    precip_era5_mm = models.FloatField(null=True, blank=True, help_text='ERA5-Land total precipitation, summed over the month')
+    provisional = models.BooleanField(default=False, help_text='precip_mm is ERA5-Land rain scaled to CHIRPS, until CHIRPS is published')
 
     class Meta:
         db_table = 'grid_cell_climate'

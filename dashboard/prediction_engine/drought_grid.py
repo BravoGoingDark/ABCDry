@@ -166,26 +166,29 @@ def last_complete_chirps_month(ee):
     return date(d.year - (d.month == 1), (d.month - 2) % 12 + 1, 1)
 
 
-def fetch_cell_months(ee, months, log=print):
-    """Fetch CHIRPS + ERA5-Land monthly aggregates for every cell and month.
+def last_complete_era5_month(ee):
+    """First day of the last calendar month fully covered by ERA5-Land daily (~10 days behind)."""
+    ic = ee.ImageCollection('ECMWF/ERA5_LAND/DAILY_AGGR')
+    d = date.fromisoformat(ee.Date(ic.aggregate_max('system:time_start')).format('YYYY-MM-dd').getInfo())
+    nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    if (nxt - d).days == 1:
+        return date(d.year, d.month, 1)
+    return date(d.year - (d.month == 1), (d.month - 2) % 12 + 1, 1)
 
-    `months` are 'YYYY-MM-01' strings. Returns a list of dicts.
-    """
+
+def _cell_collection(ee):
+    return ee.FeatureCollection([
+        ee.Feature(ee.Geometry.Polygon(c['coords']), {'cell': c['id']}) for c in load_cells()])
+
+
+def _fetch_months(ee, months, month_image, log, what):
+    """Reduce `month_image(month_start)` over the 29 cells for every month; list of property dicts."""
     import time
 
-    cells = load_cells()
-    fc = ee.FeatureCollection([
-        ee.Feature(ee.Geometry.Polygon(c['coords']), {'cell': c['id']}) for c in cells
-    ])
-    chirps = ee.ImageCollection('UCSB-CHG/CHIRPS/DAILY')
-    era = ee.ImageCollection('ECMWF/ERA5_LAND/DAILY_AGGR')
+    fc = _cell_collection(ee)
 
     def month_fc(ms):
-        start = ee.Date(ms)
-        end = start.advance(1, 'month')
-        img = chirps.filterDate(start, end).sum().rename('chirps').addBands(
-            era.filterDate(start, end).select(ERA_BANDS).mean())
-        return img.reduceRegions(fc, ee.Reducer.mean(), scale=5000).map(
+        return month_image(ee.Date(ms)).reduceRegions(fc, ee.Reducer.mean(), scale=5000).map(
             lambda f: f.set('month', ms).setGeometry(None))
 
     rows = []
@@ -201,8 +204,80 @@ def fetch_cell_months(ee, months, log=print):
         else:
             raise RuntimeError(f'Earth Engine fetch failed for {chunk[0]}')
         rows.extend(f['properties'] for f in res['features'])
-        log(f'  fetched {chunk[0][:7]} -> {chunk[-1][:7]}')
+        log(f'  fetched {what} {chunk[0][:7]} -> {chunk[-1][:7]}')
     return rows
+
+
+def fetch_cell_months(ee, months, log=print, with_chirps=True):
+    """Fetch ERA5-Land monthly aggregates (and CHIRPS rain) for every cell and month.
+
+    `months` are 'YYYY-MM-01' strings. Returns a list of dicts. Every row also
+    carries `era5_rain` (ERA5-Land total precipitation, mm). With
+    `with_chirps=False` (months CHIRPS has not published yet) there is no `chirps`.
+    """
+    chirps = ee.ImageCollection('UCSB-CHG/CHIRPS/DAILY')
+    era = ee.ImageCollection('ECMWF/ERA5_LAND/DAILY_AGGR')
+
+    def image(start):
+        end = start.advance(1, 'month')
+        days = era.filterDate(start, end)
+        img = days.select(ERA_BANDS).mean().addBands(
+            days.select('total_precipitation_sum').sum().multiply(1000).rename('era5_rain'))
+        if with_chirps:
+            img = chirps.filterDate(start, end).sum().rename('chirps').addBands(img)
+        return img
+
+    return _fetch_months(ee, months, image, log, 'CHIRPS + ERA5-Land' if with_chirps else 'ERA5-Land')
+
+
+def fetch_era5_rain(ee, months, log=print):
+    """Only the ERA5-Land monthly rain (mm) per cell: [{cell, month, era5_rain}]."""
+    era = ee.ImageCollection('ECMWF/ERA5_LAND/DAILY_AGGR')
+
+    def image(start):
+        return era.filterDate(start, start.advance(1, 'month')).select('total_precipitation_sum') \
+            .sum().multiply(1000).rename('era5_rain')
+
+    rows = _fetch_months(ee, months, image, log, 'ERA5-Land rain')
+    for r in rows:   # a single band reduced with a mean comes back as "mean", not under its band name
+        if 'era5_rain' not in r and 'mean' in r:
+            r['era5_rain'] = r.pop('mean')
+    return rows
+
+
+# --------------------------------------------------------------------------- #
+# Provisional rain: ERA5-Land until CHIRPS is published
+# --------------------------------------------------------------------------- #
+# CHIRPS lags ~6 weeks, ERA5-Land ~10 days. For the months in between the rain
+# is ERA5-Land total precipitation times a per-calendar-month ratio fitted
+# against CHIRPS (sum of CHIRPS / sum of ERA5-Land over CAL_START_YEAR ->). The
+# row is flagged `provisional` and replaced by CHIRPS on a later run.
+# Measured 2016-2026 on these 29 cells, month by month, with the ratio fitted
+# without the tested year: rain r = 0.87, bias +0.6 mm; the index changes by
+# SPEI-1 0.33, SPEI-3 0.18, SPEI-6 0.12 on average (90 % of cells within
+# 0.70 / 0.42 / 0.33). Unscaled ERA5-Land is worse (rain r = 0.78).
+CAL_START_YEAR = 2006
+PROXY_ERROR = {'spei1': 0.33, 'spei3': 0.18, 'spei6': 0.12}   # mean absolute SPEI error vs CHIRPS
+
+
+def rain_ratios(records, from_year=CAL_START_YEAR):
+    """{calendar month: sum(CHIRPS) / sum(ERA5-Land)} over final (non-provisional) months."""
+    num, den = {}, {}
+    for r in records:
+        a, b = r.get('precip_mm'), r.get('precip_era5_mm')
+        month = r['month']
+        if r.get('provisional') or a is None or b is None or month.year < from_year:
+            continue
+        num[month.month] = num.get(month.month, 0.0) + float(a)
+        den[month.month] = den.get(month.month, 0.0) + float(b)
+    return {m: num[m] / den[m] for m in num if den[m] > 1e-6}
+
+
+def era5_to_chirps(era5_mm, month, ratios):
+    """ERA5-Land monthly rain scaled to CHIRPS, or None when it cannot be."""
+    if era5_mm is None or month.month not in ratios:
+        return None
+    return float(era5_mm) * ratios[month.month]
 
 
 # --------------------------------------------------------------------------- #
@@ -218,6 +293,7 @@ def prepare_frame(records):
     cells = {c['id']: c for c in load_cells()}
     df = pd.DataFrame.from_records(records)
     df['month'] = pd.PeriodIndex(pd.to_datetime(df['month']), freq='M')
+    df['provisional'] = df['provisional'].fillna(False).astype(bool) if 'provisional' in df else False
     df = df[df.cell.isin(cells)].sort_values(['cell', 'month']).reset_index(drop=True)
     tmean = df.tmean_c.astype(float)
     rh = np.clip(100 * _svp(df.tdew_c.astype(float)) / _svp(tmean), 1, 100)
@@ -661,12 +737,12 @@ def verify_scenarios(arr, log=print):
     return skill
 
 
-def scenarios(df, skill=None, log=print):
+def scenarios(df, skill=None, log=print, verify_df=None):
     """Scenario outlook from the latest month: quantiles, drought chance and the
     rain needed to be out of drought, per cell and for the basin."""
     arr = scenario_arrays(df)
     if skill is None:
-        skill = verify_scenarios(arr, log=log)
+        skill = verify_scenarios(scenario_arrays(verify_df) if verify_df is not None else arr, log=log)
     ens = scenario_ensemble(arr, len(arr['months']) - 1)
     if ens is None:
         return None
@@ -757,11 +833,22 @@ def promote_scenarios(payload):
 
 def run(records, previous_skill=None, do_verify=True, log=print, previous_scenario_skill=None):
     """previous_skill is the RIDGE skill table of the last run (`skill_ridge`)."""
+    records = list(records)
     df = add_indices(prepare_frame(records))
-    skill = verify(df, log=log) if do_verify or not previous_skill else previous_skill
+    # Skill is measured on final (CHIRPS) months only: a provisional month is
+    # an estimate, so it must neither train nor score the models.
+    final = df[~df.provisional].reset_index(drop=True)
+    skill = verify(final, log=log) if do_verify or not previous_skill else previous_skill
     payload = forecast(df, skill)
+    provisional = sorted(str(p) for p in df.loc[df.provisional, 'month'].unique())
+    payload['provisional'] = {
+        'months': provisional, 'source': 'ERA5-Land total precipitation scaled to CHIRPS',
+        'ratios': {str(m): round(v, 3) for m, v in sorted(rain_ratios(records).items())},
+        'error_spei': PROXY_ERROR,
+    } if provisional else {'months': []}
     payload['model_version'] = RIDGE_VERSION
     reuse = (not do_verify and previous_scenario_skill
              and all('msss_persistence' in e for e in previous_scenario_skill.values()))
-    payload['scenarios'] = scenarios(df, skill=previous_scenario_skill if reuse else None, log=log)
+    payload['scenarios'] = scenarios(df, skill=previous_scenario_skill if reuse else None, log=log,
+                                     verify_df=final)
     return promote_scenarios(payload)

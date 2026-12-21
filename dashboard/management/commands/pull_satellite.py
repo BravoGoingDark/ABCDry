@@ -28,6 +28,7 @@ Credentials (set on Render or local .env):
   GEE_CREDENTIALS_FILE  -> path to a Google service-account JSON
   or GOOGLE_APPLICATION_CREDENTIALS (ADC default)
 """
+import math
 import os
 import threading
 from datetime import date, datetime, timedelta
@@ -60,13 +61,8 @@ except ImportError:
     pd = None
 
 
-def _risk_from_spi(spi_value):
-    """Map an SPI value (-3.29..3.29) to a 0-100 drought risk score."""
-    if spi_value is None:
-        return None
-    risk = 50.0 - float(spi_value) * 15.0
-    return max(0.0, min(100.0, risk))
 
+U10_TO_U2 = 4.87 / math.log(67.8 * 10 - 5.42)   # FAO-56 Eq. 47: ERA5 10 m wind -> 2 m
 
 class Command(BaseCommand):
     help = 'Pull real satellite/reanalysis data from Google Earth Engine into the metric tables.'
@@ -237,7 +233,8 @@ class Command(BaseCommand):
         v10 = vals.get('v_component_of_wind_10m')
         wind = None
         if u10 is not None and u10 != -9999 and v10 is not None and v10 != -9999:
-            wind = round((float(u10) ** 2 + float(v10) ** 2) ** 0.5, 2)
+            # Stored at 2 m (FAO-56 Eq. 47), like the station rows of ClimateMetrics.
+            wind = round((float(u10) ** 2 + float(v10) ** 2) ** 0.5 * U10_TO_U2, 2)
 
         ssrd = vals.get('surface_solar_radiation_downwards_sum')
         solar = round(float(ssrd) / 1e6, 2) if ssrd is not None and ssrd != -9999 else None
@@ -583,7 +580,14 @@ class Command(BaseCommand):
                             wind = era.get('wind_speed_ms', 0)
                             solar_mj = era.get('solar_radiation_mjm2day', 0)
                             solar_wm2 = float(solar_mj) / 0.0864 if solar_mj and solar_mj > 0 else 0
-                            et0 = round(calculate_et0(float(t_c), float(wind) if wind else 0, solar_wm2, float(rh)), 2)
+                            # ERA5 daily values: wind at 10 m, Tmax/Tmin for the vapour
+                            # pressure deficit, latitude and date for clear-sky radiation.
+                            et0 = calculate_et0(
+                                float(t_c), float(wind) if wind else 0, solar_wm2, float(rh),
+                                lat_deg=float(lat), doy=day.timetuple().tm_yday,
+                                tmax_c=era.get('temperature_max_c'), tmin_c=era.get('temperature_min_c'),
+                                wind_height_m=2.0)
+                            et0 = None if math.isnan(et0) else round(et0, 2)
                         except Exception:
                             et0 = None
                     ndvi, ndvi_source = self._point_ndvi(point, day)

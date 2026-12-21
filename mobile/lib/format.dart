@@ -143,11 +143,18 @@ ThemeData appTheme() {
         textStyle: _inter(13.5, FontWeight.w600),
       ),
     ),
+    // `color` sets the fill for every state. With only backgroundColor and
+    // selectedColor, Material 3 fades between a theme colour and nothing, so
+    // the chips looked see-through.
     chipTheme: ChipThemeData(
-      backgroundColor: kCard,
-      selectedColor: kPrimary,
+      color: WidgetStateProperty.resolveWith((s) {
+        if (s.contains(WidgetState.selected)) return kPrimary;
+        if (s.contains(WidgetState.disabled)) return kOutlineSoft;
+        return kCard;
+      }),
       checkmarkColor: Colors.white,
-      side: const BorderSide(color: kOutlineSoft),
+      side: WidgetStateBorderSide.resolveWith(
+          (s) => BorderSide(color: s.contains(WidgetState.selected) ? kPrimary : kOutline)),
       shape: const StadiumBorder(),
       labelStyle: WidgetStateTextStyle.resolveWith(
           (s) => _inter(13, FontWeight.w600, s.contains(WidgetState.selected) ? Colors.white : kMuted)),

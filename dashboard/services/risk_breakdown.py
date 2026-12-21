@@ -1,120 +1,43 @@
-"""What is driving today's drought risk (analysis page, "What's driving risk?").
+"""What is driving drought risk (analysis page, "What's driving risk?").
 
-The risk score shown on the page is computed from rain only:
-    SPI-3 = 90-day rain total vs the same window in up to 30 earlier years
-            (gamma fit, physical_helpers.spi_at)
-    risk  = assistant_brain._score_from_spei(SPI-3)  (10 when SPI-3 >= 0,
-            40 at -1, 60 at -1.5, 80 at -2, 100 at -3)
-so rainfall is the one input of the score, and the breakdown says so.
+The risk itself is the published grid forecast (services/grid_risk: scenario
+ensemble of SPEI, with the ridge model's driver attribution). The signals
+below are NOT in that score. They are measured anomalies shown beside it,
+each against the same calendar months of the WMO 1981-2010 reference:
 
-The other signals are NOT in the score; they are shown as early warnings,
-each as a standard anomaly against the same calendar window in earlier years:
-    rain_30      SPI of the last 30 days of rain (stations, spi_at)
-    temperature  30-day mean temperature, z and degrees above / below normal
-    et0          30-day FAO-56 ET0 total (recomputed for every year), z and % of normal
-    soil         ERA5-Land root-zone (0-28 cm) soil water, z vs 30 earlier years
-    vegetation   MODIS NDVI of the two newest 16-day composites, z vs 2001 on
-Soil and vegetation come from the same Earth Engine computation as the map's
-drought layer and are left out when Earth Engine cannot be reached.
+    rain_3m      CHIRPS rain of the last 3 complete months, SPI (gamma fit)
+    rain_1m      CHIRPS rain of the last complete month, SPI
+    temperature  ERA5-Land mean temperature of the last month, z and degrees
+    et0          FAO-56 ET0 of the last month (ERA5-Land), z and % of normal
+    soil         root-zone (0-28 cm) soil water, z: the Earth Engine daily
+                 layer of the map when reachable, else the grid's ERA5-Land
+                 monthly value
+    vegetation   MODIS NDVI of the two newest 16-day composites, z (Earth Engine)
 
-`stress` is the anomaly turned so that positive always means "pushes toward
-drought" (less rain / soil water / greenness, more heat / evaporative demand).
+Grid values are basin means of the 29 0.1-degree cells (GridCellClimate),
+weighted by cell area. `stress` is the anomaly turned so that positive always
+means "pushes toward drought".
 """
 import logging
 
 import numpy as np
-import pandas as pd
-from django.db.models import Avg
+from scipy import stats as scipy_stats
 
 logger = logging.getLogger(__name__)
 
-MAX_YEARS, MIN_YEARS = 30, 10
+REF_YEARS = (1981, 2010)      # WMO reference, as the SPEI of the grid forecast
+MIN_REF_YEARS = 20
 
 
-def _daily(region, field):
-    from ..models import ClimateMetrics
-    rows = (ClimateMetrics.objects.filter(region=region, **{f'{field}__isnull': False})
-            .values('measurement_date').annotate(v=Avg(field)).order_by('measurement_date'))
-    if not rows:
-        return pd.Series(dtype='float64')
-    idx = pd.DatetimeIndex(pd.to_datetime([r['measurement_date'] for r in rows], utc=True)
-                           .tz_localize(None).normalize())
-    # several measuring points per day -> one value per day
-    return pd.Series([float(r['v']) for r in rows], index=idx, dtype='float64').groupby(level=0).mean()
-
-
-def _daily_fao56_et0(region):
-    """FAO-56 ET0 recomputed from each day's weather, per station, then averaged.
-
-    The stored ET0 is not one series: the original dataset's 37.117 N station
-    holds about a third of FAO-56 (see services/station_climate), while rows
-    after 2025 are FAO-56. Comparing new days with that history would show a
-    false +50 % "evaporation surge", so ET0 is rebuilt the same way for all
-    years, as the SPEI update does."""
-    from ..models import ClimateMetrics
-    from ..prediction_engine.physical_helpers import fao56_et0
-    from .station_climate import FIELD, STATIONS
-    cols = [FIELD[k] for k in ('tmax', 'tmin', 'solar', 'rh', 'ws2')]
-    per_station = []
-    for st in STATIONS:
-        df = pd.DataFrame.from_records(ClimateMetrics.objects.filter(
-            region=region, latitude=st['lat'], longitude=st['lon']).values('measurement_date', *cols))
-        if df.empty:
-            continue
-        df['d'] = pd.to_datetime(df.pop('measurement_date'), utc=True).dt.tz_localize(None).dt.normalize()
-        df = df.set_index('d').astype(float).dropna()
-        et0 = [fao56_et0(tx, tn, sol, rh, ws, st['lat'], d.dayofyear, elevation_m=st['alt'], wind_height_m=2)
-               for d, tx, tn, sol, rh, ws in zip(df.index, *(df[c].values for c in cols))]
-        per_station.append(pd.Series(np.maximum(0.0, np.asarray(et0, dtype=float)), index=df.index))
-    if not per_station:
-        return pd.Series(dtype='float64')
-    return pd.concat(per_station, axis=1).mean(axis=1).sort_index()
-
-
-def _window(s, end, days, how):
-    w = s[(s.index > end - pd.Timedelta(days=days)) & (s.index <= end)]
-    if len(w) < days * 0.9:              # tolerate a few missing days
-        return None
-    return float(w.sum() if how == 'sum' else w.mean())
-
-
-def window_anomaly(series, end, days, how):
-    """Current window value, the mean / sd of the same window in earlier years, and z."""
-    if series is None or series.empty:
-        return None
-    end = pd.Timestamp(end).normalize()
-    current = _window(series, end, days, how)
-    past = [_window(series, end - pd.DateOffset(years=k), days, how) for k in range(1, MAX_YEARS + 1)]
-    past = np.array([v for v in past if v is not None])
-    if current is None or len(past) < MIN_YEARS:
-        return None
-    mean, sd = float(past.mean()), float(past.std(ddof=1))
-    return {'value': current, 'normal': mean, 'z': (current - mean) / sd if sd > 0 else 0.0,
-            'years': int(len(past))}
-
-
-def _rain(series, end, days):
-    from ..prediction_engine.physical_helpers import spi_at
-    a = window_anomaly(series, end, days, 'sum')
-    if a is None:
-        return None
-    spi = spi_at(series, end, days=days)
-    if spi is None:
-        return None
-    a['z'] = float(spi)              # SPI (gamma) instead of a normal z: rain is skewed
-    a['pct_of_normal'] = 100 * a['value'] / a['normal'] if a['normal'] > 0 else None
-    return a
-
-
-def _signal(key, a, stress_sign, unit, in_score=False, source='', window_days=None):
+def _signal(key, a, stress_sign, unit, source='', window_months=None):
     z = float(a['z'])
     out = {
-        'key': key, 'in_score': in_score, 'unit': unit, 'source': source,
+        'key': key, 'in_score': False, 'unit': unit, 'source': source,
         'value': round(a['value'], 1) if a.get('value') is not None else None,
         'normal': round(a['normal'], 1) if a.get('normal') is not None else None,
         'z': round(z, 2),
         'stress': round(stress_sign * z, 2),
-        'window_days': window_days,
+        'window_months': window_months,
     }
     if a.get('pct_of_normal') is not None:
         out['pct_of_normal'] = round(a['pct_of_normal'])
@@ -123,6 +46,43 @@ def _signal(key, a, stress_sign, unit, in_score=False, source='', window_days=No
         if a['normal']:
             out['diff_pct'] = round(100 * (a['value'] - a['normal']) / a['normal'])
     return out
+
+
+def _anomaly(series, months, how):
+    """Current window over the last `months` months vs the same window in the
+    reference years: {'value','normal','z','years'} or None."""
+    if len(series) < months:
+        return None
+    end = series.index[-1]
+    window = [end - k for k in range(months)]
+    cur = series.reindex(window)
+    if cur.isna().any():
+        return None
+    value = float(cur.sum() if how == 'sum' else cur.mean())
+    past = []
+    for y in range(REF_YEARS[0], REF_YEARS[1] + 1):
+        shift = end.year - y
+        w = series.reindex([m - 12 * shift for m in window])
+        if not w.isna().any():
+            past.append(float(w.sum() if how == 'sum' else w.mean()))
+    if len(past) < MIN_REF_YEARS:
+        return None
+    past = np.asarray(past)
+    mean, sd = float(past.mean()), float(past.std(ddof=1))
+    return {'value': value, 'normal': mean, 'z': (value - mean) / sd if sd > 0 else 0.0,
+            'years': int(len(past)), 'past': past}
+
+
+def _rain(series, months):
+    a = _anomaly(series, months, 'sum')
+    if a is None:
+        return None
+    from ..prediction_engine.physical_helpers import _fit_monthly_gamma
+    alpha, _, beta, q = _fit_monthly_gamma({1: list(a['past'])})[1]
+    g = scipy_stats.gamma.cdf(a['value'], alpha, scale=beta) if a['value'] > 0 else 0.0
+    a['z'] = float(scipy_stats.norm.ppf(np.clip(q + (1 - q) * g, 1e-6, 1 - 1e-6)))   # SPI: rain is skewed
+    a['pct_of_normal'] = 100 * a['value'] / a['normal'] if a['normal'] > 0 else None
+    return a
 
 
 def _satellite():
@@ -135,61 +95,54 @@ def _satellite():
         return None
 
 
-def build(region, end_date, risk_today=None, spi3=None, satellite=True):
-    """Breakdown of today's risk for `region`, measured up to `end_date`."""
-    from .assistant_brain import _score_from_spei
-    end = pd.Timestamp(end_date).normalize()
-    rain = _daily(region, 'rainfall_mm')
-    signals = []
+def build(region=None, satellite=True, monthly=None):
+    """Anomaly signals of the Ichkeul basin up to the last month with grid data.
 
-    r90 = _rain(rain, end, 90)
-    if r90 is not None:
-        if spi3 is not None:
-            r90['z'] = float(spi3)    # exactly the SPI-3 the score was made from
-        signals.append(_signal('rain_90', r90, -1, 'mm', in_score=True, source='stations', window_days=90))
-    r30 = _rain(rain, end, 30)
-    if r30 is not None:
-        signals.append(_signal('rain_30', r30, -1, 'mm', source='stations', window_days=30))
-    t = window_anomaly(_daily(region, 'temperature_mean_c'), end, 30, 'mean')
-    if t is not None:
-        signals.append(_signal('temperature', t, +1, '°C', source='stations', window_days=30))
-    e = window_anomaly(_daily_fao56_et0(region), end, 30, 'sum')
-    if e is not None:
-        signals.append(_signal('et0', e, +1, 'mm', source='stations', window_days=30))
+    `region` is accepted for the callers' sake; the grid covers the Ichkeul
+    basin only. `monthly` (from basin_climate.basin_monthly) can be passed in for tests."""
+    from .basin_climate import basin_monthly
+    monthly = basin_monthly() if monthly is None else monthly
+    signals = []
+    last = None
+    if not monthly.empty:
+        monthly = monthly.dropna(subset=['P'])
+        last = monthly.index[-1] if len(monthly) else None
+    if last is not None:
+        src = 'CHIRPS' + (' (provisional)' if monthly['provisional'].iloc[-1] else '')
+        r3 = _rain(monthly['P'], 3)
+        if r3:
+            signals.append(_signal('rain_3m', r3, -1, 'mm', source=src, window_months=3))
+        r1 = _rain(monthly['P'], 1)
+        if r1:
+            signals.append(_signal('rain_1m', r1, -1, 'mm', source=src, window_months=1))
+        t = _anomaly(monthly['T'].dropna(), 1, 'mean')
+        if t:
+            signals.append(_signal('temperature', t, +1, '°C', source='ERA5-Land', window_months=1))
+        e = _anomaly(monthly['PET'].dropna(), 1, 'sum')
+        if e:
+            signals.append(_signal('et0', e, +1, 'mm', source='FAO-56 (ERA5-Land)', window_months=1))
 
     sat = _satellite() if satellite else None
-    if sat:
-        if sat.get('soil_z') is not None:
-            signals.append(_signal('soil', {'value': None, 'normal': None, 'z': sat['soil_z']}, -1, '',
-                                   source='ERA5-Land', window_days=30))
-        if sat.get('veg_z') is not None:
-            signals.append(_signal('vegetation', {'value': None, 'normal': None, 'z': sat['veg_z']}, -1, '',
-                                   source='MODIS NDVI', window_days=32))
+    soil_z = sat.get('soil_z') if sat else None
+    if soil_z is not None:
+        signals.append(_signal('soil', {'value': None, 'normal': None, 'z': soil_z}, -1, '',
+                               source='ERA5-Land (daily)'))
+    elif last is not None:
+        sm = _anomaly(monthly['SM'].dropna(), 1, 'mean')
+        if sm:
+            signals.append(_signal('soil', {'value': None, 'normal': None, 'z': sm['z']}, -1, '',
+                                   source='ERA5-Land (monthly)', window_months=1))
+    if sat and sat.get('veg_z') is not None:
+        signals.append(_signal('vegetation', {'value': None, 'normal': None, 'z': sat['veg_z']}, -1, '',
+                               source='MODIS NDVI'))
 
-    score_spi = spi3 if spi3 is not None else (r90['z'] if r90 else None)
-    return {
-        'version': 2,
-        'measured_to': end.date().isoformat(),
-        'risk': risk_today if risk_today is not None else _score_from_spei(score_spi),
-        'spi3': round(float(score_spi), 2) if score_spi is not None else None,
-        'signals': signals,
-    }
-
-
-def legacy_drivers(breakdown):
-    """The old `drivers` keys still read by the LLM explainer and the PDF: the
-    rainfall deficit is the real 90-day shortfall in % of normal (0 if wetter)."""
-    rain = next((s for s in breakdown['signals'] if s['key'] == 'rain_90'), None)
-    deficit = max(0, 100 - rain['pct_of_normal']) if rain and rain.get('pct_of_normal') is not None else 0
-    temp = next((s for s in breakdown['signals'] if s['key'] == 'temperature'), None)
-    return {'rainfall_deficit': deficit,
-            'high_temperature': temp['diff'] if temp and temp.get('diff') is not None else 0,
-            'breakdown': breakdown}
+    measured_to = (last.to_timestamp(how='end').date().isoformat() if last is not None else None)
+    return {'version': 3, 'measured_to': measured_to, 'signals': signals}
 
 
 LABELS = {
-    'rain_90': 'Rainfall, last 90 days', 'rain_30': 'Rainfall, last 30 days',
-    'temperature': 'Temperature, last 30 days', 'et0': 'Evaporative demand (ET0), 30 days',
+    'rain_3m': 'Rainfall, last 3 months', 'rain_1m': 'Rainfall, last month',
+    'temperature': 'Temperature, last month', 'et0': 'Evaporative demand (ET0), last month',
     'soil': 'Soil moisture 0-28 cm', 'vegetation': 'Vegetation (NDVI)',
 }
 
@@ -207,7 +160,7 @@ def signal_rows(breakdown):
     """(label, now vs normal, effect) rows for reports."""
     rows = []
     for s in breakdown.get('signals', []):
-        if s['key'] in ('rain_90', 'rain_30'):
+        if s['key'] in ('rain_3m', 'rain_1m'):
             now = f"{s['value']:.0f} mm vs {s['normal']:.0f} mm ({s.get('pct_of_normal', 0)}%)"
         elif s['key'] == 'temperature':
             now = f"{s['value']:.1f} vs {s['normal']:.1f} C ({s['diff']:+.1f} C)"
@@ -215,6 +168,5 @@ def signal_rows(breakdown):
             now = f"{s['value']:.0f} vs {s['normal']:.0f} mm ({s.get('diff_pct', 0):+d}%)"
         else:
             now = f"anomaly {s['z']:+.2f} sd"
-        effect = ('sets the score: ' if s['in_score'] else '') + strength(s['stress'])
-        rows.append((LABELS[s['key']], now, effect))
+        rows.append((LABELS[s['key']], now, strength(s['stress'])))
     return rows

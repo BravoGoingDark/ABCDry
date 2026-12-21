@@ -9,8 +9,11 @@ import 'log_screen.dart';
 
 /// Today: reminders and questions (what, why, how), answered in place.
 class TodayTab extends StatefulWidget {
-  const TodayTab({super.key, required this.farmId});
+  const TodayTab({super.key, required this.farmId, this.header});
   final int farmId;
+
+  /// Shown above the tasks (the farm map).
+  final Widget? header;
 
   @override
   State<TodayTab> createState() => _TodayTabState();
@@ -76,6 +79,7 @@ class _TodayTabState extends State<TodayTab> {
         return RefreshIndicator(
           onRefresh: () async => _reload(),
           child: ListView(padding: const EdgeInsets.all(14), children: [
+            if (widget.header != null) widget.header!,
             if (tasks.isEmpty)
               Card(
                 child: ListTile(

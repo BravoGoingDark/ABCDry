@@ -1,4 +1,5 @@
 import json
+import logging
 from io import BytesIO
 from collections import defaultdict
 from datetime import datetime
@@ -32,6 +33,8 @@ from .utils import (
     _validate_coordinates_for_region,
     TEMPLATE_COLUMNS,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # Alias map: common user column names -> canonical DB/import field names
@@ -365,10 +368,12 @@ def api_submit_metrics(request):
             'success': False,
             'error': 'Invalid JSON format',
         }, status=400)
-    except Exception as e:
+    except Exception:
+        # Log the traceback; the client gets no internal detail (paths, SQL).
+        logger.exception('submit_metrics failed')
         return JsonResponse({
             'success': False,
-            'error': f'Unexpected error: {str(e)}',
+            'error': _('Unexpected error. The administrators have been notified in the server log.'),
         }, status=500)
 
 
@@ -1092,13 +1097,17 @@ def download_metric_template(request, metric_type):
 
 def import_logs_view(request):
     """View import history logs"""
+    from django.db.models import Count, Q, Sum
     logs = DataImportLog.objects.order_by('-import_date')
-    
+    # Totals in one aggregate query instead of loading every log row.
+    totals = logs.aggregate(records=Sum('records_imported'),
+                            ok=Count('id', filter=Q(status='Success')),
+                            failed=Count('id', filter=Q(status='Failed')))
     context = {
-        'logs': logs,
-        'total_records': sum(log.records_imported for log in logs),
-        'success_count': logs.filter(status='Success').count(),
-        'failed_count': logs.filter(status='Failed').count(),
+        'logs': logs[:200],
+        'total_records': totals['records'] or 0,
+        'success_count': totals['ok'],
+        'failed_count': totals['failed'],
     }
     
     return render(request, 'dashboard/import_logs.html', context)
@@ -1206,8 +1215,9 @@ def ajax_upload_file(request):
             'updated': updated,
         })
 
-    except Exception as e:
+    except Exception:
+        logger.exception('metrics upload failed')
         return JsonResponse({
             'success': False,
-            'error': f'Upload failed: {str(e)}'
+            'error': _('Upload failed. Check the file format; details are in the server log.'),
         }, status=500)

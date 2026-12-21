@@ -63,3 +63,13 @@ Thumbs.db
 
 # graphify AST cache (rebuilt locally)
 graphify-out/cache/
+
+# Demo media, presentations and local tooling
+*.mp4
+voice_samples/
+.claude/
+docs/*.pptx
+docs/*.docx
+scripts/brain_report.txt
+graphify-out/converted/
+.ruff_cache/

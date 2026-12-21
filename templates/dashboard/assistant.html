@@ -70,7 +70,7 @@
   .chat { padding:14px 14px 10px; }.msg { display:flex; gap:10px; align-items:flex-start; max-width:100%; margin:0 0 12px; padding:0; background:transparent!important; border:0!important; color:#151c27!important; }
   .msg-avatar { flex:0 0 28px; width:28px; height:28px; border-radius:50%; background:#1b4332; color:#69d4f4; display:grid; place-items:center; font-size:15px; }
   .msg-body { max-width:88%; min-width:0; }.msg.user { justify-content:flex-end; }.msg.user .msg-body { background:#012d1d; color:#fff!important; border-radius:16px 16px 4px 16px!important; padding:12px; }.msg.bot .msg-body { background:#f0f3ff; border:1px solid #c1c8c2; border-radius:16px 16px 16px 4px; padding:12px; }
-  .msg-name { color:#012d1d; font-weight:700; font-size:11px; margin-bottom:5px; }.msg.user .msg-name { display:none; }.meta { font-size:10px; color:#717973; margin-top:6px; }
+  .msg-name { color:#012d1d; font-weight:700; font-size:11px; margin-bottom:5px; }.msg.user .msg-name { display:none; }.meta { font-size:10px; color:#646c66; margin-top:6px; }
   .voice-panel { display:none; padding:14px 16px; background:linear-gradient(180deg,#1b4332,#e2e8f8); border-bottom:1px solid #c1c8c2; text-align:center; }.voice-panel.open { display:block; }
   .voice-wave { height:42px; display:flex; justify-content:center; align-items:center; gap:4px; }.voice-wave i { display:block; width:3px; height:12px; border-radius:2px; background:#69d4f4; animation:wave .9s infinite alternate; }.voice-wave i:nth-child(2n){animation-delay:.15s}.voice-wave i:nth-child(3n){animation-delay:.3s}@keyframes wave{to{height:36px}}
   .voice-title { font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:#86af99; }.voice-text { margin:9px 0; padding:8px; border-radius:8px; border:1px solid #c1c8c2; background:rgba(255,255,255,.8); color:#414844; font-size:11px; }
@@ -106,7 +106,7 @@
     <div class="voice-actions"><button type="button" id="voice-toggle">Start microphone</button><button type="button" id="voice-close">Return to text</button></div>
   </div>
   <div class="chat" id="chat">
-    <div class="msg bot" id="bot-welcome"><span class="msg-avatar material-symbols-outlined">psychology</span><div class="msg-body"><div class="msg-name">AI Agronomist <span style="font-weight:400;color:#717973">• ready</span></div><div>Hello. Ask me about drought risk, irrigation, crop water needs, or water-saving actions. I use the selected region and live indicators.</div></div></div>
+    <div class="msg bot" id="bot-welcome"><span class="msg-avatar material-symbols-outlined">psychology</span><div class="msg-body"><div class="msg-name">AI Agronomist <span style="font-weight:400;color:#646c66">• ready</span></div><div>Hello. Ask me about drought risk, irrigation, crop water needs, or water-saving actions. I use the selected region and live indicators.</div></div></div>
   </div>
   <div class="bar">
     <select id="region" aria-label="Region"><option value="">Select a region</option>{% for region in regions %}<option value="{{ region.pk }}">{{ region.name }}</option>{% endfor %}</select>

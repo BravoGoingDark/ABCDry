@@ -42,7 +42,7 @@
                         "tertiary-container": "#4a382d",
                         "surface-container-highest": "#dce2f3",
                         "on-surface": "#151c27",
-                        "outline": "#717973",
+                        "outline": "#646c66",
                         "error-container": "#ffdad6",
                         "on-tertiary-container": "#baa193",
                         "surface-bright": "#f9f9ff",
@@ -101,7 +101,7 @@
             border-radius: 4px;
         }
         .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-            background: #717973;
+            background: #646c66;
         }
     </style>
 {% include "dashboard/_navbar_theme.html" %}
@@ -339,6 +339,7 @@
                 <p id="chart-metric-description" class="text-xs text-on-surface-variant mt-1 max-w-2xl">
                     {% trans "Recorded observation points over the requested interval with baseline threshold and anomaly deviation." %}
                 </p>
+                <p id="chart-metric-source" class="text-[11px] font-label text-secondary mt-1 max-w-2xl"></p>
             </div>
             
             <div class="flex items-center gap-3">
@@ -784,22 +785,22 @@
         var unit = data.unit || '';
 
         // Latest
-        document.getElementById('kpi-latest-val').textContent = stats.latest !== undefined ? stats.latest : '--';
+        document.getElementById('kpi-latest-val').textContent = stats.latest != null ? stats.latest : '--';
         document.getElementById('kpi-latest-unit').textContent = unit;
         document.getElementById('kpi-latest-date').textContent = stats.latest_date ? ('Observed: ' + stats.latest_date) : '--';
 
         // Mean
-        document.getElementById('kpi-mean-val').textContent = stats.mean !== undefined ? stats.mean : '--';
+        document.getElementById('kpi-mean-val').textContent = stats.mean != null ? stats.mean : '--';
         document.getElementById('kpi-mean-unit').textContent = unit;
         document.getElementById('kpi-count-desc').textContent = 'Over ' + (stats.count || 0) + ' recorded observations';
 
         // Max
-        document.getElementById('kpi-max-val').textContent = stats.max !== undefined ? stats.max : '--';
+        document.getElementById('kpi-max-val').textContent = stats.max != null ? stats.max : '--';
         document.getElementById('kpi-max-unit').textContent = unit;
         document.getElementById('kpi-max-date').textContent = stats.max_date ? ('Peak: ' + stats.max_date) : '--';
 
         // Min
-        document.getElementById('kpi-min-val').textContent = stats.min !== undefined ? stats.min : '--';
+        document.getElementById('kpi-min-val').textContent = stats.min != null ? stats.min : '--';
         document.getElementById('kpi-min-unit').textContent = unit;
         document.getElementById('kpi-min-date').textContent = stats.min_date ? ('Low: ' + stats.min_date) : '--';
 
@@ -833,6 +834,18 @@
         // Chart Header text
         document.getElementById('chart-metric-title').textContent = data.metric_label + ' (' + unit + ')';
         document.getElementById('chart-metric-description').textContent = data.description || '';
+        // Where the numbers come from, or why there are none.
+        var srcEl = document.getElementById('chart-metric-source');
+        if (srcEl) {
+            if (!data.available) {
+                srcEl.textContent = "{% trans 'No data for this metric and region: no measurements were recorded and no satellite or grid record covers it.' as no_data %}{{ no_data|escapejs }}";
+            } else {
+                var src = data.source ? "{% trans 'Source' as src_word %}{{ src_word|escapejs }}: " + data.source : '';
+                if (data.resolution === 'monthly') src += " · {% trans 'one value per month' as per_month %}{{ per_month|escapejs }}";
+                if (data.resolution === 'daily') src += " · {% trans 'one value per day' as per_day %}{{ per_day|escapejs }}";
+                srcEl.textContent = src;
+            }
+        }
     }
 
     function renderChart(data) {
@@ -845,7 +858,7 @@
 
         var labels = data.labels || [];
         var values = data.values || [];
-        var mean = (data.stats && data.stats.mean !== undefined) ? data.stats.mean : 0;
+        var mean = (data.stats && data.stats.mean != null) ? data.stats.mean : 0;
         var color = data.color || '#00677d';
         var unit = data.unit || '';
 
@@ -882,7 +895,7 @@
                     {
                         label: 'Mean Baseline (' + mean + ' ' + unit + ')',
                         data: meanLine,
-                        borderColor: '#717973',
+                        borderColor: '#646c66',
                         borderWidth: 1.5,
                         borderDash: [5, 5],
                         fill: false,
@@ -931,7 +944,7 @@
                         },
                         ticks: {
                             font: { family: 'JetBrains Mono', size: 10 },
-                            color: '#717973',
+                            color: '#646c66',
                             maxTicksLimit: 12,
                         }
                     },
@@ -941,7 +954,7 @@
                         },
                         ticks: {
                             font: { family: 'JetBrains Mono', size: 10 },
-                            color: '#717973',
+                            color: '#646c66',
                             callback: function(v) { return v + ' ' + unit; }
                         }
                     }

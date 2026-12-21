@@ -10,12 +10,13 @@
     const LANG = (document.documentElement.lang || "en").slice(0, 2);
     const T = {
         en: {
-            now: "Last observed", observed: "Observed (latest complete rainfall data)", thisMonth: "this month", lagNote: "CHIRPS rainfall is published 3–6 weeks after month end. * = past month not yet measured · ● = current month", noSkill: "No verified skill at this lead — use climatology",
+            now: "Last observed", observed: "Observed (latest complete rainfall data)", thisMonth: "this month", lagNote: "CHIRPS rainfall is published 3–6 weeks after month end. * = past month not yet measured · ● = current month", provisional: (m) => `Rain for ${m} is provisional: ERA5-Land scaled to CHIRPS (typical SPEI-3 error 0.2). It is replaced by CHIRPS automatically.`, noSkill: "No verified skill at this lead — use climatology",
             obsNote: "Observed water balance (CHIRPS rain − FAO-56 ET0). Not a forecast.",
             pDrought: "Probability of drought (SPEI ≤ −1)", interval: "80 % range",
             auc: "Drought detection (ROC AUC)", msss: "Skill vs climatology (MSSS)", pers: "Skill of “no change” (persistence)",
             hit: "Droughts caught (hit rate)", far: "False alarms", period: "Verified", months: "months",
             drivers: "What drives this forecast (SPEI units; negative = drier)", target: "Target month",
+            risk: "Drought risk", basinDrivers: "What drives the basin forecast (SPEI units; negative = drier)",
             issued: "Issued from data up to", behind: "months before today", generated: "computed",
             pastTarget: "past month, rainfall not yet published", none: "No forecast available yet.",
             build: "Run “python manage.py build_drought_grid” to build it.",
@@ -31,12 +32,13 @@
                    normal: "Near normal", wet: "Moderately wet", very_wet: "Very wet" },
         },
         fr: {
-            now: "Dernier observé", observed: "Observé (dernières données de pluie complètes)", thisMonth: "ce mois-ci", lagNote: "La pluie CHIRPS est publiée 3 à 6 semaines après la fin du mois. * = mois passé pas encore mesuré · ● = mois en cours", noSkill: "Aucune fiabilité vérifiée à cette échéance — utiliser la climatologie",
+            now: "Dernier observé", observed: "Observé (dernières données de pluie complètes)", thisMonth: "ce mois-ci", lagNote: "La pluie CHIRPS est publiée 3 à 6 semaines après la fin du mois. * = mois passé pas encore mesuré · ● = mois en cours", provisional: (m) => `La pluie de ${m} est provisoire : ERA5-Land ajusté à CHIRPS (erreur typique du SPEI-3 : 0,2). Elle est remplacée automatiquement par CHIRPS.`, noSkill: "Aucune fiabilité vérifiée à cette échéance — utiliser la climatologie",
             obsNote: "Bilan hydrique observé (pluie CHIRPS − ET0 FAO-56). Ce n’est pas une prévision.",
             pDrought: "Probabilité de sécheresse (SPEI ≤ −1)", interval: "Intervalle 80 %",
             auc: "Détection des sécheresses (ROC AUC)", msss: "Gain vs climatologie (MSSS)", pers: "Gain de la persistance",
             hit: "Sécheresses détectées", far: "Fausses alertes", period: "Vérifié", months: "mois",
             drivers: "Facteurs de la prévision (unités SPEI ; négatif = plus sec)", target: "Mois cible",
+            risk: "Risque de sécheresse", basinDrivers: "Facteurs de la prévision du bassin (unités SPEI ; négatif = plus sec)",
             issued: "Émis à partir des données jusqu’à", behind: "mois avant aujourd’hui", generated: "calculé",
             pastTarget: "mois passé, pluie pas encore publiée", none: "Aucune prévision disponible.",
             build: "Lancer « python manage.py build_drought_grid » pour la construire.",
@@ -158,6 +160,26 @@
             breaks.slice().reverse().map((b) => `<div class="flex items-center gap-1.5 leading-4"><span class="dg-swatch" style="background:${b[2]}"></span>${b[3]}</div>`).join("");
     }
 
+    // 0-100 risk on the project scale, identical to the analysis page (server-computed).
+    function scoreLine(k, h) {
+        const s = ((data.basin_scores || {})[k] || {})[String(h)];
+        if (!s || s.score === null || s.score === undefined) return "";
+        const col = { low: "#15803d", moderate: "#c2410c", high: "#b91c1c" }[s.band] || "#414844";
+        return `<div class="text-xs font-label font-bold mt-1" style="color:${col}">${esc(t.risk)}: ${esc(s.level_label || s.level)} · ${s.score}/100</div>`;
+    }
+
+    function driverBars(list) {
+        const maxAbs = Math.max(0.5, ...list.map((d) => Math.abs(d.effect)));
+        return list.map((d) => {
+            const w = Math.round(Math.abs(d.effect) / maxAbs * 50);
+            const left = d.effect < 0 ? 50 - w : 50;
+            const label = LANG === "fr" ? (DRIVER_FR[d.key] || d.label) : d.label;
+            return `<div class="mt-1.5"><div class="flex justify-between text-[10px] gap-2"><span class="truncate" title="${esc(label)}">${esc(label)}</span>` +
+                `<span class="font-label font-bold ${d.effect < 0 ? "text-red-700" : "text-sky-700"}">${fmt(d.effect)}</span></div>` +
+                `<div class="dg-bar-track"><div class="dg-bar-mid"></div><div class="dg-bar" style="left:${left}%;width:${w}%;background:${d.effect < 0 ? "#d94801" : "#4292c6"}"></div></div></div>`;
+        }).join("");
+    }
+
     function renderBasin() {
         if (state.h === 0) {
             const hist = data.history[state.k] || [];
@@ -165,18 +187,22 @@
             $("dg-basin").innerHTML = last
                 ? `<div class="flex items-baseline gap-2"><span class="font-headline font-extrabold text-3xl" style="color:${txtColor(last.spei)}">${fmt(last.spei)}</span>` +
                   `<span class="text-xs font-semibold text-on-surface">${esc(t.cls[classOf(last.spei)])}</span></div>` +
+                  scoreLine(state.k, 0) +
                   `<div class="text-[11px] text-on-surface-variant mt-1">${esc(t.observed)} · ${esc(monthLabel(data.issue_month, true))}</div>`
                 : "—";
             return;
         }
         const b = data.basin[state.k][String(state.h)];
+        const drv = ((data.basin_drivers || {})[state.k] || {})[String(state.h)] || [];
         $("dg-basin").innerHTML =
             `<div class="flex items-baseline gap-2 flex-wrap"><span class="font-headline font-extrabold text-3xl" style="color:${txtColor(b.spei)}">${fmt(b.spei)}</span>` +
             `<span class="text-xs font-semibold text-on-surface">${esc(t.cls[classOf(b.spei)])}</span></div>` +
+            scoreLine(state.k, state.h) +
             `<div class="text-[11px] text-on-surface-variant mt-1">${esc(t.target)}: <b>${esc(monthLabel(b.target_month, true))}</b></div>` +
             `<div class="mt-2 flex items-center gap-2"><div class="dg-bar-track flex-1"><div class="dg-bar" style="left:0;width:${Math.round(b.p_drought * 100)}%;background:${pick(PROB_BREAKS, b.p_drought)}"></div></div>` +
             `<span class="text-xs font-label font-bold">${pct(b.p_drought)}</span></div>` +
-            `<div class="text-[10px] text-on-surface-variant mt-0.5">${esc(t.pDrought)}</div>`;
+            `<div class="text-[10px] text-on-surface-variant mt-0.5">${esc(t.pDrought)}</div>` +
+            (drv.length ? `<div class="text-[10px] font-label uppercase tracking-wider mt-3">${esc(t.basinDrivers)}</div>` + driverBars(drv) : "");
     }
 
     function renderSkill() {
@@ -282,6 +308,8 @@
         $("dg-issue").innerHTML = `${esc(t.issued)} <b class="text-on-surface">${esc(monthLabel(data.issue_month, true))}</b>` +
             (behind > 0 ? ` (${behind} ${esc(t.behind)})` : "") +
             `<br><span class="text-[10px]">${esc(t.lagNote)}</span>` +
+            (((data.provisional || {}).months || []).length
+                ? `<br><span class="text-[10px] font-bold text-amber-700">${esc(t.provisional(data.provisional.months.map((m) => monthLabel(m + "-01", true)).join(", ")))}</span>` : "") +
             `<br>${esc(data.model_version)} · ${esc(t.generated)} ${esc(new Date(data.generated_at).toLocaleDateString(LANG))}`;
         const s = data.sources;
         $("dg-method").innerHTML = [
@@ -351,13 +379,19 @@
                 return;
             }
             data = api.j;
-            // Open on the current calendar month when that lead is verified-skilful.
-            const today = new Date();
-            const curLead = data.leads.find((h) => {
-                const d = new Date(data.target_months[String(h)] + "T00:00:00");
-                return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();
-            });
-            state.h = curLead && skilful(state.k, curLead) ? curLead : Math.min(1, maxLead(state.k));
+            // Open on the server's headline view (services/grid_risk.headline_view):
+            // the same index and month the analysis page shows first.
+            if (data.headline && data.scales[data.headline.scale]) {
+                state.k = data.headline.scale;
+                state.h = data.headline.lead;
+            } else {
+                const today = new Date();
+                const curLead = data.leads.find((h) => {
+                    const d = new Date(data.target_months[String(h)] + "T00:00:00");
+                    return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();
+                });
+                state.h = curLead && skilful(state.k, curLead) ? curLead : Math.min(1, maxLead(state.k));
+            }
             initMap(basin);
             $("dg-status").remove();
             const worst = Object.keys(data.cells).sort((a, b) =>

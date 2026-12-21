@@ -35,3 +35,9 @@ class Command(BaseCommand):
             except st.SentinelUnavailable as exc:
                 raise CommandError(str(exc))
             self.stdout.write(self.style.SUCCESS(f'{layer}: {len(tiles)} tiles ready'))
+        if 'drought' in layers:
+            try:
+                st.cell_drought()
+            except st.SentinelUnavailable as exc:
+                raise CommandError(str(exc))
+            self.stdout.write(self.style.SUCCESS('drought: 29 cell values ready'))

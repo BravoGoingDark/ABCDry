@@ -26,7 +26,6 @@ from .utils import (
     _normalize,
     _year_series,
     _year_months,
-    _prediction_warning_block,
 )
 
 from .auth_views import (
@@ -88,7 +87,6 @@ from .prediction_views import (
     calculations_chart_api,
     calculations_data,
     drought_prediction_api,
-    spei_forecast_api,
     drought_grid_api,
     crop_recommendation_api,
     spei_outlook_view,
@@ -141,7 +139,6 @@ __all__ = [
     '_normalize',
     '_year_series',
     '_year_months',
-    '_prediction_warning_block',
     'landing_view',
     'login_view',
     'logout_view',
@@ -186,7 +183,6 @@ __all__ = [
     'calculations_chart_api',
     'calculations_data',
     'drought_prediction_api',
-    'spei_forecast_api',
     'drought_grid_api',
     'crop_recommendation_api',
     'spei_outlook_view',

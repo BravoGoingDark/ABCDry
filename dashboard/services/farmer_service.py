@@ -18,7 +18,7 @@ from django import db
 from django.db import transaction
 from django.utils.translation import gettext as _
 
-from dashboard.models import ClimateMetrics, Region
+from dashboard.models import Region
 from dashboard.prediction_engine.physical_helpers import (
     calculate_field_capacity, calculate_wilting_point)
 
@@ -86,6 +86,11 @@ def polygon_area_centroid(polygon):
     """(area_ha, centroid_lat, centroid_lon) of a cleaned polygon."""
     ring = polygon['coordinates'][0]
     pts, lat0 = _project(ring)
+    # Work relative to the first corner: projected coordinates are millions of
+    # metres, and the shoelace products of such numbers lose metres of
+    # precision on a small parcel (a 10 m plot's centroid moved by ~2 m).
+    ox, oy = pts[0]
+    pts = [(x - ox, y - oy) for x, y in pts]
     a = cx = cy = 0.0
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         cross = x0 * y1 - x1 * y0
@@ -95,8 +100,8 @@ def polygon_area_centroid(polygon):
     a /= 2.0
     if abs(a) < 1e-6:
         raise FarmGeometryError('The polygon has no area.')
-    cx /= 6.0 * a
-    cy /= 6.0 * a
+    cx = cx / (6.0 * a) + ox
+    cy = cy / (6.0 * a) + oy
     lat = math.degrees(cy / EARTH_RADIUS_M)
     lon = math.degrees(cx / (EARTH_RADIUS_M * math.cos(lat0)))
     return abs(a) / 10000.0, lat, lon
@@ -110,10 +115,11 @@ def haversine_km(lat1, lon1, lat2, lon2):
 
 
 def nearest_region(lat, lon):
-    """(region, distance_km) of the closest region that has climate history."""
-    with_data = set(ClimateMetrics.objects.values_list('region_id', flat=True).distinct())
+    """(region, distance_km) of the closest region that has climate history:
+    the region the basin grid covers (services/basin_climate)."""
+    from .basin_climate import grid_region
     best = (None, None)
-    for region in Region.objects.filter(id__in=with_data):
+    for region in [r for r in (grid_region(),) if r is not None]:
         if region.latitude is not None and region.longitude is not None:
             points = [(float(region.latitude), float(region.longitude))]
         elif region.sample_points:
@@ -236,7 +242,7 @@ def suitability_soil(soil):
            'ph': soil.get('ph'), 'ece_dsm': soil.get('ece')}
     if None not in (soil.get('sand'), soil.get('clay'), soil.get('silt')):
         fc = calculate_field_capacity(soil['sand'], soil['clay'], soil['silt'], soil.get('om') or 0)
-        wp = calculate_wilting_point(soil['sand'], soil['clay'], soil['silt'])
+        wp = calculate_wilting_point(soil['sand'], soil['clay'], soil['silt'], soil.get('om') or 0)
         if fc > wp:
             out['awc_mm_per_m'] = (fc - wp) * 10.0
     out['texture_class'] = crop_suitability.texture_class(out['sand_pct'], out['clay_pct'])

@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods
 
 from ..models import Farm, FarmActivity
 from ..services import farmer_service as fs
+from ..services import login_throttle
 from ..services.crop_kb import CROP_KB
 from ..services.crop_suitability import CROPS
 from .utils import _is_admin_user
@@ -38,16 +39,33 @@ def _get_farm(request, farm_id):
     return Farm.objects.select_related('region').filter(owner=request.user, pk=farm_id).first()
 
 
+def _decimal_or_none(value):
+    """A finite Decimal from a JSON number or numeric string; None for empty.
+    Raises InvalidOperation for anything else, NaN and Infinity included
+    (Python's json accepts them, and Decimal('NaN') < 0 raises)."""
+    if value in (None, ''):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, str, Decimal)):
+        raise InvalidOperation
+    number = Decimal(str(value))
+    if not number.is_finite():
+        raise InvalidOperation
+    return number
+
+
 def _apply_fields(farm, data):
     """Copy the editable fields from a JSON payload; returns an error or None."""
+    # Type checks first: a list or a number where a string belongs (any JSON
+    # client can send one) must be a 400 message, not a TypeError / 500.
     if 'name' in data:
-        name = (data.get('name') or '').strip()
+        name = data.get('name') or ''
+        name = name.strip() if isinstance(name, str) else ''
         if not name:
             return 'The farm needs a name.'
         farm.name = name[:100]
     if 'crop' in data:
         crop = data.get('crop') or ''
-        if crop and crop not in CROPS:
+        if crop and (not isinstance(crop, str) or crop not in CROPS):
             return 'Unknown crop.'
         farm.crop = crop
     if 'sowing_date' in data:
@@ -61,20 +79,20 @@ def _apply_fields(farm, data):
     if 'water_supply_mm' in data:
         value = data.get('water_supply_mm')
         try:
-            farm.water_supply_mm = Decimal(str(value)) if value not in (None, '') else None
+            farm.water_supply_mm = _decimal_or_none(value)
         except InvalidOperation:
             return 'Water supply must be a number (mm).'
         if farm.water_supply_mm is not None and not 0 <= farm.water_supply_mm <= 5000:
             return 'Water supply must be between 0 and 5000 mm.'
     if 'irrigation_method' in data:
         method = data.get('irrigation_method') or ''
-        if method and method not in dict(Farm.IRRIGATION_METHODS):
+        if method and (not isinstance(method, str) or method not in dict(Farm.IRRIGATION_METHODS)):
             return 'Unknown irrigation method.'
         farm.irrigation_method = method
     if 'irrigation_flow_m3h' in data:
         value = data.get('irrigation_flow_m3h')
         try:
-            farm.irrigation_flow_m3h = Decimal(str(value)) if value not in (None, '') else None
+            farm.irrigation_flow_m3h = _decimal_or_none(value)
         except InvalidOperation:
             return 'Flow rate must be a number (m³/h).'
         if farm.irrigation_flow_m3h is not None and not 0 < farm.irrigation_flow_m3h <= 10000:
@@ -187,7 +205,7 @@ def farmer_service_worker(request):
         stamp = source.read_bytes()
     except OSError:
         stamp = b''
-    version = hashlib.md5(stamp + '|'.join(assets).encode()).hexdigest()[:10]
+    version = hashlib.md5(stamp + '|'.join(assets).encode(), usedforsecurity=False).hexdigest()[:10]
     body = render_to_string('dashboard/farmer_sw.js', {'version': version, 'assets': assets}, request=request)
     response = HttpResponse(body, content_type='application/javascript; charset=utf-8')
     response['Service-Worker-Allowed'] = '/farmer/'
@@ -205,6 +223,18 @@ def _me(user):
             'role': getattr(profile, 'role', None)}
 
 
+def _clean_text(value):
+    """A string the database can store: PostgreSQL rejects NUL characters and
+    lone UTF-16 surrogates (both raised -> HTTP 500 on the login endpoint)."""
+    if not isinstance(value, str) or '\x00' in value:
+        return False
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 @csrf_exempt     # the app has no cookie to forge; it sends credentials, gets a token
 @require_http_methods(['POST'])
 def mobile_login_api(request):
@@ -213,10 +243,17 @@ def mobile_login_api(request):
     from django.utils.translation import gettext as _
     from rest_framework.authtoken.models import Token
     data = _json_body(request) or {}
-    user = authenticate(request, username=(data.get('username') or '').strip(),
-                        password=data.get('password') or '')
+    username, password = data.get('username'), data.get('password')
+    username = username.strip() if _clean_text(username) else ''
+    password = password if _clean_text(password) else ''
+    if username and login_throttle.blocked(username):
+        return JsonResponse({'error': _('Too many failed sign-ins. Try again in 15 minutes.')}, status=429)
+    user = authenticate(request, username=username, password=password) if username and password else None
     if user is None:
+        if username:
+            login_throttle.failed(username)
         return JsonResponse({'error': _('Wrong username or password.')}, status=401)
+    login_throttle.succeeded(username)
     if not _can_use_farmer_space(user):
         return JsonResponse({'error': _('Farmer account required.')}, status=403)
     token, _created = Token.objects.get_or_create(user=user)
@@ -431,10 +468,10 @@ def _sync_last_irrigation(farm, removed_date=None):
 def _parse_activity(data):
     """Validated FarmActivity fields from a JSON payload, or an error string."""
     kind = data.get('kind')
-    if kind not in ACTIVITY_KINDS:
+    if not isinstance(kind, str) or kind not in ACTIVITY_KINDS:
         return None, 'Unknown activity.'
     status = data.get('status') or 'done'
-    if status not in ACTIVITY_STATUSES:
+    if not isinstance(status, str) or status not in ACTIVITY_STATUSES:
         return None, 'Status must be done or skipped.'
     today = dt.date.today()
     try:
@@ -445,14 +482,11 @@ def _parse_activity(data):
         return None, 'The date cannot be in the future.'
     if when < today - dt.timedelta(days=MAX_ACTIVITY_AGE_DAYS):
         return None, 'The date is more than a year ago.'
-    amount = data.get('amount_mm')
-    if amount in (None, ''):
-        amount = None
-    else:
-        try:
-            amount = Decimal(str(amount))
-        except InvalidOperation:
-            return None, 'Amount must be a number (mm).'
+    try:
+        amount = _decimal_or_none(data.get('amount_mm'))
+    except InvalidOperation:
+        return None, 'Amount must be a number (mm).'
+    if amount is not None:
         if kind != 'irrigation' or not 0 < amount <= 500:
             return None, 'Water amount must be between 0 and 500 mm.'
     return {
@@ -555,3 +589,39 @@ def farm_weather_api(request, farm_id):
     if farm is None:
         return JsonResponse({'error': _('Farm not found.')}, status=404)
     return JsonResponse(fs.farm_weather(farm))
+
+
+@require_http_methods(['GET'])
+def drought_grid_farmer_api(request):
+    """The website's Ichkeul drought forecast map (29 cells), for the phone app.
+
+    Same payload as /api/drought-grid/, which farmer accounts cannot reach.
+    """
+    if not _can_use_farmer_space(request.user):
+        return _forbidden()
+    from .prediction_views import drought_grid_payload
+    payload = drought_grid_payload()
+    if payload is None:
+        return JsonResponse({'error': _('The drought forecast has not been built yet.')}, status=404)
+    return JsonResponse(payload)
+
+
+@require_http_methods(['GET'])
+def drought_now_api(request):
+    """The Combined Drought Indicator of every grid cell (for the basin map) and
+    of the cell each of the farmer's farms lies in."""
+    if not _can_use_farmer_space(request.user):
+        return _forbidden()
+    from ..services import cdi, sentinel_tiles as s2
+    try:
+        payload = cdi.status()
+    except s2.SentinelUnavailable:
+        return JsonResponse({'error': _('The drought map is not available right now. Try again later.')}, status=503)
+    farms = {}
+    for f in Farm.objects.filter(owner=request.user):
+        if f.centroid_lat is None or f.centroid_lon is None:
+            continue
+        st = cdi.farm_status(payload, float(f.centroid_lat), float(f.centroid_lon))
+        if st:
+            farms[str(f.pk)] = st
+    return JsonResponse({**payload, 'farms': farms})

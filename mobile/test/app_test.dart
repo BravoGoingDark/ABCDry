@@ -6,10 +6,11 @@ import 'package:apwrs_farmer/auth_widgets.dart' show AuthField;
 import 'package:apwrs_farmer/format.dart';
 import 'package:apwrs_farmer/geo.dart';
 import 'package:apwrs_farmer/i18n.dart';
-import 'package:apwrs_farmer/season_need_chart.dart';
 import 'package:apwrs_farmer/screens/boundary_screen.dart';
+import 'package:apwrs_farmer/season_need_chart.dart';
 import 'package:apwrs_farmer/screens/crop_tab.dart';
 import 'package:apwrs_farmer/screens/farm_settings_screen.dart';
+import 'package:apwrs_farmer/screens/home_screen.dart';
 import 'package:apwrs_farmer/screens/login_screen.dart';
 import 'package:apwrs_farmer/screens/signup_screen.dart';
 import 'package:apwrs_farmer/widgets.dart';
@@ -379,6 +380,34 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
   }
+
+  testWidgets('the farm log opens the farm on screen when the saved one is gone', (tester) async {
+    tallPhone(tester);
+    await Api.I.prefs!.setInt('farm', 1); // a farm this account no longer has
+    final paths = <String>[];
+    Api.I.client = MockClient((req) async {
+      paths.add(req.url.path);
+      return http.Response(jsonEncode({}), 200);
+    });
+    await tester.pumpWidget(MaterialApp(
+        home: HomeScreen(
+            onSignedOut: () {},
+            initialFarms: Future.value({
+              'farms': [
+                {'id': 7, 'name': 'Olive grove', 'area_ha': 1.2}
+              ]
+            }))));
+    await tester.pump();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pump(); // start the animation
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Farm log'));
+    await tester.pump(); // start the animation
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(paths, contains('/farmer/api/farms/7/activities/'));
+    expect(paths, isNot(contains('/farmer/api/farms/1/activities/')));
+  });
 
   testWidgets('a new farm is marked on the map and sent with its name', (tester) async {
     tallPhone(tester);

@@ -6,7 +6,6 @@ from .models import (
     CropType,
     DataImportLog,
     DroughtIndices,
-    DroughtPrediction,
     EnvironmentalSnapshot,
     HydrologyMetrics,
     IrrigationMethod,
@@ -25,7 +24,6 @@ admin.site.register(CropType)
 admin.site.register(IrrigationMethod)
 admin.site.register(EnvironmentalSnapshot)
 admin.site.register(RiskAssessment)
-admin.site.register(DroughtPrediction)
 admin.site.register(SoilMetrics)
 admin.site.register(ClimateMetrics)
 admin.site.register(DroughtIndices)

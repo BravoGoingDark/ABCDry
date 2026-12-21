@@ -200,8 +200,8 @@ def corpus_signature(chunks=None):
     chunks = chunks if chunks is not None else load_corpus()
     parts = [INDEX_VERSION, rag_config()['model']]
     for chunk in chunks:
-        parts.append(f"{chunk['id']}:{hashlib.sha1(chunk['text'].encode()).hexdigest()[:12]}")
-    return hashlib.sha1('|'.join(parts).encode()).hexdigest()
+        parts.append(f"{chunk['id']}:{hashlib.sha1(chunk['text'].encode(), usedforsecurity=False).hexdigest()[:12]}")
+    return hashlib.sha1('|'.join(parts).encode(), usedforsecurity=False).hexdigest()
 
 
 # --------------------------------------------------------------------------- #
@@ -500,7 +500,7 @@ def _digest_cache_key(region):
                              (ClimateMetrics, DroughtIndices, RemoteSensingMetrics))
     except Exception:                              # noqa: BLE001
         signature = 'unknown'
-    return f'rag:data:{region.id}:{date.today().isoformat()}:{hashlib.sha1(signature.encode()).hexdigest()[:8]}'
+    return f'rag:data:{region.id}:{date.today().isoformat()}:{hashlib.sha1(signature.encode(), usedforsecurity=False).hexdigest()[:8]}'
 
 
 def data_digests(region, question='', limit=3):

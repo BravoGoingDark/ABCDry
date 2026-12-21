@@ -16,7 +16,7 @@
     padding: 5px 9px; border-radius: 7px; border: 1px solid #c1c8c2; background: #fff;
     font: 600 11px Inter, sans-serif; color: #151c27; cursor: pointer; line-height: 1.15;
 }
-#drought-grid .dg-lead small { font: 500 10px "JetBrains Mono", monospace; color: #717973; }
+#drought-grid .dg-lead small { font: 500 10px "JetBrains Mono", monospace; color: #646c66; }
 #drought-grid .dg-lead:hover:not(:disabled) { border-color: #012d1d; }
 #drought-grid .dg-lead.on { background: #012d1d; border-color: #012d1d; color: #fff; }
 #drought-grid .dg-lead.on small { color: #c1ecd4; }
