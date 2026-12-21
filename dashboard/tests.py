@@ -11,58 +11,85 @@ from django.contrib.auth import get_user_model
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from .prediction_engine.physical_helpers import (
 	calculate_available_water_capacity,
-	calculate_etc,
 	calculate_et0,
 	calculate_field_capacity,
 	calculate_spi,
 	calculate_vci,
 	calculate_wilting_point,
-	update_soil_water,
 )
 from .models import ClimateMetrics, DroughtIndices, ObservationYear, Region, RemoteSensingMetrics
 from .services import assistant_nlu as nlu
 from .services import retrieval
 from .views.utils import _build_browser_row
-from .prediction_engine.pipeline import DroughtPredictionPipeline
-from .prediction_engine.xgboost_risk_predictor import XGBoostDroughtRiskPredictor
-from .prediction_engine.spei_features import (
-	drought_flag_from_probability,
-	drought_probability_band,
-	drought_warning,
-	DROUGHT_PROB_THRESHOLD,
-)
 
 
-class DashboardChartFallbackTests(TestCase):
-	def test_demo_chart_data_is_populated_when_no_measurements_exist(self):
-		from .views.analytics_views import _demo_dashboard_chart_data
+class NoFabricatedDataTests(TestCase):
+	"""Pages and exports show recorded observations only, never generated ones."""
 
-		payload = _demo_dashboard_chart_data()
-		self.assertEqual(len(payload["chart_months"]), 12)
-		self.assertEqual(len(payload["climate_rainfall"]), 12)
-		self.assertEqual(len(payload["drought_spi"]), 12)
-		self.assertEqual(len(payload["ndvi_values"]), 12)
-		self.assertTrue(all(value is not None for value in payload["climate_rainfall"]))
+	def test_history_api_returns_no_values_without_records(self):
+		from .views.analytics_views import historical_observations_api
+		region = Region.objects.create(name='Empty History Region')
+		resp = historical_observations_api(RequestFactory().get('/api/historical/observations/', {
+			'region_id': region.id, 'category': 'climate', 'metric': 'rainfall_mm', 'interval': '1y'}))
+		self.assertEqual(resp.status_code, 200)
+		data = json.loads(resp.content.decode('utf-8'))
+		self.assertEqual(data['values'], [])
+		self.assertFalse(data['available'])
+		self.assertIsNone(data['stats']['mean'])
+		self.assertEqual(data['stats']['count'], 0)
+
+	def test_history_export_writes_no_generated_rows(self):
+		from io import BytesIO
+		from openpyxl import load_workbook
+		from .views.analytics_views import historical_export_excel
+		region = Region.objects.create(name='Empty Export Region')
+		resp = historical_export_excel(RequestFactory().get('/api/historical-export/', {
+			'region_id': region.id, 'category': 'climate', 'metric': 'rainfall_mm'}))
+		self.assertEqual(resp.status_code, 200)
+		rows = list(load_workbook(BytesIO(resp.content)).active.iter_rows(values_only=True))
+		self.assertEqual(len(rows), 2)   # header + "no recorded observations"
+		self.assertIn('No recorded observations', rows[1][0])
 
 
 class PhysicalHelperTests(TestCase):
 	def test_field_capacity_and_wilting_point(self):
 		fc = calculate_field_capacity(40, 25, 35, 2.5)
-		wp = calculate_wilting_point(40, 25, 35)
+		wp = calculate_wilting_point(40, 25, 35, 2.5)
 		awc = calculate_available_water_capacity(fc, wp, 600)
 
 		self.assertGreater(fc, wp)
 		self.assertGreater(awc, 0)
 
-	def test_et0_and_etc(self):
-		et0 = calculate_et0(28, 3.5, 250, 65)
-		etc = calculate_etc(et0, 1.1)
+	def test_saxton_rawls_matches_published_classes(self):
+		# Saxton & Rawls (2006) Table 3, OM 2.5 %: loam 28/14, clay 42/30, sand 10/5 (% vol)
+		for (sand, clay, silt), (fc_ref, wp_ref) in {
+				(40, 20, 40): (28, 14), (25, 50, 25): (42, 30), (88, 5, 7): (10, 5)}.items():
+			self.assertAlmostEqual(calculate_field_capacity(sand, clay, silt, 2.5), fc_ref, delta=2.0)
+			self.assertAlmostEqual(calculate_wilting_point(sand, clay, silt, 2.5), wp_ref, delta=2.0)
+		# Sand holds far less available water than clay
+		sand_awc = calculate_field_capacity(88, 5, 7, 2.5) - calculate_wilting_point(88, 5, 7, 2.5)
+		self.assertLess(sand_awc, 7)
 
-		self.assertGreaterEqual(et0, 0)
-		self.assertAlmostEqual(etc, et0 * 1.1, places=2)
+	def test_et0_is_positive(self):
+		self.assertGreater(calculate_et0(28, 3.5, 250, 65), 0)
 
-	def test_water_balance_and_indices(self):
-		water = update_soil_water(120, rainfall_mm=5, irrigation_mm=3, etc_mm=6)
+	def test_et0_matches_fao56_example_18(self):
+		# Allen et al. (1998) Example 18, Brussels 6 July: ET0 = 3.9 mm/day
+		et0 = calculate_et0(16.9, 2.778, 22.07 / 0.0864, 73.5, lat_deg=50.8, doy=187,
+							tmax_c=21.5, tmin_c=12.3, elevation_m=100, wind_height_m=10)
+		self.assertAlmostEqual(et0, 3.9, delta=0.2)
+
+	def test_et0_uses_net_not_incoming_radiation(self):
+		# A hot Tunisian July day: incoming shortwave as net radiation gave ~9-10 mm
+		et0 = calculate_et0(29, 2.0, 330, 55, lat_deg=37.1, doy=196, tmax_c=36, tmin_c=22)
+		self.assertGreater(et0, 5.0)
+		self.assertLess(et0, 8.5)
+
+	def test_et0_missing_humidity_is_unknown_not_zero_humidity(self):
+		import math
+		self.assertTrue(math.isnan(calculate_et0(25, 2.0, 250, None)))
+
+	def test_indices(self):
 		# SPI now requires a pandas Series with DatetimeIndex
 		import numpy as np
 		dates = pd.date_range('2020-01-01', periods=365, freq='D')
@@ -72,166 +99,10 @@ class PhysicalHelperTests(TestCase):
 		spi = float(spi_series.iloc[-1]) if len(spi_series) and pd.notna(spi_series.iloc[-1]) else 0
 		vci = calculate_vci(0.55, [0.3, 0.4, 0.7, 0.8])
 
-		self.assertEqual(water, 122)
 		self.assertGreaterEqual(spi, -3.29)
 		self.assertLessEqual(spi, 3.29)
 		self.assertGreaterEqual(vci, 0)
 		self.assertLessEqual(vci, 100)
-
-	def test_heuristic_pipeline_prediction(self):
-		pipeline = DroughtPredictionPipeline()
-		pipeline.set_soil_properties(40, 25, 35, 2.5, 600)
-
-		sample_df = pd.DataFrame({
-			'soil_moisture_pct': [32, 31, 30, 29, 28, 27, 26, 25, 24, 23],
-			'rainfall_mm': [0, 0, 2, 0, 0, 0, 0, 1, 0, 0],
-			'temp_max_c': [28, 29, 29, 30, 31, 31, 32, 32, 33, 33],
-			'temp_min_c': [16, 16, 17, 17, 17, 18, 18, 18, 19, 19],
-			'humidity_pct': [70, 69, 68, 68, 67, 66, 66, 65, 64, 63],
-			'wind_speed_ms': [3.5] * 10,
-			'solar_radiation_wm2': [250] * 10,
-			'ndvi': [0.72, 0.71, 0.70, 0.69, 0.68, 0.67, 0.66, 0.65, 0.64, 0.63],
-			'lst_c': [26, 26.2, 26.4, 26.6, 26.8, 27, 27.2, 27.4, 27.6, 27.8],
-		})
-
-		result = pipeline.predict(sample_df, use_llm=False)
-
-		self.assertIn('risk_scores', result)
-		self.assertIn('drivers', result)
-		self.assertIn('forecasts', result)
-		self.assertGreaterEqual(result['risk_scores']['today'], 0)
-		self.assertLessEqual(result['risk_scores']['today'], 100)
-
-
-class XGBoostRiskTests(TestCase):
-	def test_target_risk_derived_from_spi3(self):
-		import numpy as np
-		import pandas as pd
-
-		predictor = XGBoostDroughtRiskPredictor()
-		window = pd.DataFrame({'spi3': [-2.0], 'spi': [-1.0]})
-		self.assertEqual(predictor.calculate_target_risk(window), 80.0)
-
-		window = pd.DataFrame({'spi3': [0.5]})
-		self.assertEqual(predictor.calculate_target_risk(window), 42.5)
-
-		# A NULL preferred index must fall through to the next usable one
-		# instead of silently labelling the sample as neutral. spi_3month and
-		# spi_1month are NULL for every row in this database, so preferring
-		# spi3 unconditionally made every label 50.0 and the model learned
-		# nothing.
-		window = pd.DataFrame({'spi3': [np.nan], 'spei3': [-1.0]})
-		self.assertEqual(predictor.calculate_target_risk(window), 65.0)
-
-		# No drought index at all means the sample is unlabelled, not neutral.
-		window = pd.DataFrame({'spi3': [np.nan], 'spi': [np.nan]})
-		self.assertIsNone(predictor.calculate_target_risk(window))
-
-	def test_windows_are_calendar_based_not_row_based(self):
-		"""A 90-day rainfall window must mean 90 days for monthly data too.
-
-		Row-count windows turned 90 monthly rows into a 7.5-year window, so the
-		same feature name meant completely different things per region.
-		"""
-		import numpy as np
-		import pandas as pd
-
-		predictor = XGBoostDroughtRiskPredictor()
-		dates = pd.date_range('2024-01-31', periods=3, freq='MS')
-		monthly = pd.DataFrame({
-			'measurement_date': dates,
-			'rainfall_mm': [30.0, 30.0, 30.0],
-			'temporal_resolution_days': [30.4, 30.4, 30.4],
-			'soil_moisture_pct': [20.0, 20.0, 20.0],
-			'ndvi': [0.4, 0.4, 0.4],
-			'temp_max_c': [30.0, 31.0, 32.0],
-			'etc_mm': [4.0, 4.0, 4.0],
-		})
-		enriched = predictor._enrich_frame(monthly)
-		# 2024-01-31 + 90 days reaches back over all three months (Jan 31 -> Mar 31).
-		self.assertAlmostEqual(float(enriched['rainfall_90d_mm'].iloc[-1]), 90.0, places=3)
-
-		daily_dates = pd.date_range('2024-01-01', '2024-03-30', freq='D')
-		daily = pd.DataFrame({
-			'measurement_date': daily_dates,
-			'rainfall_mm': np.ones(len(daily_dates)),
-			'temporal_resolution_days': np.ones(len(daily_dates)),
-			'soil_moisture_pct': 20.0,
-			'ndvi': 0.4,
-			'temp_max_c': 30.0,
-			'etc_mm': 4.0,
-		})
-		daily_enriched = predictor._enrich_frame(daily)
-		self.assertAlmostEqual(float(daily_enriched['rainfall_90d_mm'].iloc[-1]), 90.0, places=3)
-
-	def test_collapse_to_daily_averages_gauges_instead_of_summing(self):
-		"""Two gauges on one day describe one place; their depth is averaged.
-
-		Summing them would double the regional rainfall.
-		"""
-		import pandas as pd
-
-		frame = pd.DataFrame({
-			'measurement_date': pd.to_datetime(['2024-05-01', '2024-05-01', '2024-05-02']),
-			'rainfall_mm': [10.0, 20.0, 4.0],
-		})
-		collapsed = DroughtPredictionPipeline._collapse_to_daily(frame)
-		self.assertEqual(len(collapsed), 2)
-		self.assertAlmostEqual(float(collapsed['rainfall_mm'].iloc[0]), 15.0)
-
-	def test_walk_forward_split_uses_2023_boundary(self):
-		import numpy as np
-		import pandas as pd
-
-		dates = pd.date_range('2015-01-01', periods=4245, freq='D')
-		rng = np.random.default_rng(42)
-		frame = pd.DataFrame({
-			'measurement_date': dates,
-			'soil_moisture_pct': rng.uniform(10, 50, len(dates)),
-			'ndvi': rng.uniform(0.1, 0.7, len(dates)),
-			'lst_c': rng.uniform(15, 40, len(dates)),
-			'rainfall_mm': np.maximum(0, rng.normal(1.5, 4, len(dates))),
-			'temp_max_c': rng.uniform(15, 38, len(dates)),
-			'spi3': rng.uniform(-3, 3, len(dates)),
-		})
-
-		predictor = XGBoostDroughtRiskPredictor()
-		X, y, dates_out = predictor._build_samples(frame)
-		self.assertIn('measurement_date', frame.columns)
-		self.assertEqual(len(X), len(dates) - 30 + 1)
-		self.assertEqual(len(X.columns), 19)
-
-		split_idx = int((dates_out < '2023-01-01').sum())
-		self.assertGreater(split_idx, 0)
-		self.assertLess(split_idx, len(dates_out))
-		self.assertEqual(dates_out[split_idx].year, 2023)
-
-	def test_horizon_shifts_target_forward(self):
-		import numpy as np
-		import pandas as pd
-
-		dates = pd.date_range('2015-01-01', periods=500, freq='D')
-		rng = np.random.default_rng(42)
-		frame = pd.DataFrame({
-			'measurement_date': dates,
-			'soil_moisture_pct': rng.uniform(10, 50, len(dates)),
-			'ndvi': rng.uniform(0.1, 0.7, len(dates)),
-			'lst_c': rng.uniform(15, 40, len(dates)),
-			'rainfall_mm': np.maximum(0, rng.normal(1.5, 4, len(dates))),
-			'temp_max_c': rng.uniform(15, 38, len(dates)),
-			'spi3': rng.uniform(-3, 3, len(dates)),
-		})
-
-		predictor = XGBoostDroughtRiskPredictor()
-		_, _, d0 = predictor._build_samples(frame)
-		X7, _, d7 = predictor._build_samples(frame, horizon_days=7)
-		X30, _, d30 = predictor._build_samples(frame, horizon_days=30)
-
-		self.assertEqual(len(X7), len(d0) - 7)
-		self.assertEqual(len(X30), len(d0) - 30)
-		self.assertEqual(d7.iloc[0], d0.iloc[0] + pd.Timedelta(days=7))
-		self.assertEqual(d30.iloc[0], d0.iloc[0] + pd.Timedelta(days=30))
-		self.assertEqual(len(X7.columns), 19)
 
 
 class DashboardDataContractTests(TestCase):
@@ -357,66 +228,6 @@ class DashboardDataContractTests(TestCase):
 		Region.objects.all().delete()
 		response = self.client.get('/api/resolve-region/?lat=37.10&lon=9.60')
 		self.assertEqual(response.status_code, 404)
-
-
-class ForecastSpiRiskTests(TestCase):
-	def _seed_region_with_rain(self, days=4523):
-		# SPI compares a window with the same window in earlier years, so the
-		# region needs about 12 years of rain (2013-01-01 .. 2025-05-25).
-		import numpy as np
-
-		region = Region.objects.create(name='Test Region')
-		year = ObservationYear.objects.create(label='2026')
-		rng = np.random.default_rng(7)
-		start = pd.Timestamp('2013-01-01')
-		ClimateMetrics.objects.bulk_create([
-			ClimateMetrics(
-				region=region,
-				year=year,
-				measurement_date=start + pd.Timedelta(days=i),
-				rainfall_mm=float(max(0, rng.normal(1.5, 4))),
-				temperature_max_c=30.0,
-				temperature_min_c=20.0,
-				temperature_mean_c=25.0,
-			)
-			for i in range(days)
-		])
-		return region, year
-
-	def test_forecast_spi_risk_returns_clamped_risk(self):
-		region, year = self._seed_region_with_rain()
-		pipeline = DroughtPredictionPipeline()
-		observed = pipeline._observed_daily_rain(region)
-		self.assertEqual(len(observed), 4523)
-
-		expected = pd.Series(1.0, index=pd.date_range('2025-05-16', periods=7, freq='D'))
-		result = pipeline.forecast_spi_risk(region, pd.Timestamp('2025-05-15'), 7, expected_rain=expected)
-		self.assertIsNotNone(result)
-		self.assertIn('risk', result)
-		self.assertGreaterEqual(result['risk'], 0)
-		self.assertLessEqual(result['risk'], 100)
-		self.assertIn('spi3', result)
-
-	def test_forecast_spi_risk_without_forecast_uses_climatology(self):
-		region, year = self._seed_region_with_rain()
-		pipeline = DroughtPredictionPipeline()
-		result = pipeline.forecast_spi_risk(region, pd.Timestamp('2025-05-15'), 7)
-		self.assertIsNotNone(result)
-		self.assertGreaterEqual(result['risk'], 0)
-		self.assertLessEqual(result['risk'], 100)
-
-	def test_warning_block_flags_30d_as_trend_only(self):
-		pipeline = DroughtPredictionPipeline()
-		block = pipeline._warning_block({
-			'nowcast': {'drought_f1': 0.92},
-			'forecast_7d': {'drought_f1': 0.66},
-			'forecast_30d': {'drought_f1': 0.51},
-		})
-		self.assertEqual(block['today']['status'], 'operational')
-		self.assertEqual(block['day_7']['status'], 'operational')
-		self.assertEqual(block['day_30']['status'], 'trend_only')
-		self.assertEqual(block['today']['confidence_pct'], 92)
-		self.assertEqual(block['day_7']['confidence_pct'], 66)
 
 
 def _rag_chunks():
@@ -792,44 +603,6 @@ class AssistantClarificationTests(TestCase):
 		self.assertEqual(payload['region'], 'Kairouan')
 
 
-class DroughtWarningRuleTests(SimpleTestCase):
-	"""The published warning must be one deterministic decision, not two.
-
-	Regression = severity, classifier = probability. The rule fires when
-	either is confident, which is what the walk-forward evaluation backed.
-	"""
-
-	def test_warning_fires_on_either_surface(self):
-		self.assertEqual(drought_warning(0.80, 0.2), (True, 'classifier'))
-		self.assertEqual(drought_warning(0.10, -1.4), (True, 'regression'))
-		self.assertEqual(drought_warning(0.40, -1.2), (True, 'both'))
-
-	def test_warning_silent_when_neither_surface_is_confident(self):
-		self.assertEqual(drought_warning(0.10, -0.2), (False, None))
-
-	def test_warning_threshold_is_the_single_source_of_truth(self):
-		just_below = DROUGHT_PROB_THRESHOLD - 0.01
-		self.assertEqual(drought_warning(just_below, 0.0), (False, None))
-		self.assertEqual(drought_warning(DROUGHT_PROB_THRESHOLD, 0.0),
-		                 (True, 'classifier'))
-
-	def test_missing_inputs_do_not_crash_and_do_not_warn(self):
-		self.assertEqual(drought_warning(None, -0.5), (False, None))
-		self.assertEqual(drought_warning(float('nan'), -0.5), (False, None))
-		self.assertEqual(drought_warning(0.1, None), (False, None))
-
-	def test_probability_band_is_monotone(self):
-		keys = [drought_probability_band(p)[0]
-		        for p in (0.05, 0.2, 0.4, 0.7)]
-		self.assertEqual(keys, ['minimal', 'low', 'elevated', 'high'])
-		self.assertEqual(drought_probability_band(None)[0], 'unknown')
-
-	def test_probability_flag_uses_the_same_threshold(self):
-		self.assertTrue(drought_flag_from_probability(DROUGHT_PROB_THRESHOLD))
-		self.assertFalse(drought_flag_from_probability(DROUGHT_PROB_THRESHOLD - 0.01))
-		self.assertIsNone(drought_flag_from_probability(None))
-
-
 class HistoricalObservationsApiTests(TestCase):
 	def setUp(self):
 		self.factory = RequestFactory()
@@ -854,7 +627,20 @@ class HistoricalObservationsApiTests(TestCase):
 		self.assertIn('values', data)
 		self.assertIn('stats', data)
 		self.assertIn('observations', data)
-		self.assertGreater(len(data['values']), 0)
+		# No ClimateMetrics rows: the API returns no values, never generated ones
+		self.assertEqual(data['values'], [])
+		self.assertFalse(data['available'])
+
+	def test_historical_observations_api_returns_recorded_values(self):
+		from .views.analytics_views import historical_observations_api
+		year, _ = ObservationYear.objects.get_or_create(label=str(date.today().year))
+		ClimateMetrics.objects.create(region=self.region, year=year,
+									  measurement_date=date.today() - timedelta(days=10), rainfall_mm=12.5)
+		req = self.factory.get(f'/api/historical/observations/?region_id={self.region.id}&category=climate&metric=rainfall_mm&interval=1y')
+		data = json.loads(historical_observations_api(req).content.decode('utf-8'))
+		self.assertEqual(data['values'], [12.5])
+		self.assertTrue(data['available'])
+		self.assertEqual(data['stats']['mean'], 12.5)
 
 	def test_historical_observations_api_different_intervals(self):
 		from .views.analytics_views import historical_observations_api
@@ -865,7 +651,7 @@ class HistoricalObservationsApiTests(TestCase):
 			data = json.loads(response.content.decode('utf-8'))
 			self.assertTrue(data['success'])
 			self.assertEqual(data['interval'], interval)
-			self.assertGreater(len(data['observations']), 0)
+			self.assertEqual(data['observations'], [])   # no soil rows recorded
 
 
 class WeatherForecastServiceTests(TestCase):
@@ -1305,7 +1091,25 @@ class FarmerRoleTests(TestCase):
         self.client.force_login(self.farmer)
         self.assertEqual(self.client.get('/farmer/').status_code, 200)
         self.assertRedirects(self.client.get('/analysis/'), '/farmer/', fetch_redirect_response=False)
-        self.assertEqual(self.client.get('/api/spei-forecast/').status_code, 403)
+
+    def test_farmer_gets_the_websites_drought_grid_for_the_app(self):
+        from .models import DroughtGridForecast
+        # The website API is closed to farmers; the app has its own route.
+        self.client.force_login(self.farmer)
+        self.assertEqual(self.client.get('/api/drought-grid/').status_code, 403)
+        # Nothing built yet: a clear 404, not a crash.
+        self.assertEqual(self.client.get('/farmer/api/drought-grid/').status_code, 404)
+        DroughtGridForecast.objects.create(
+            issue_month=date(2026, 10, 1), model_version='t',
+            payload={'leads': [1], 'scales': {'3': {'label': 'SPEI-3'}}, 'cells': {}, 'skill': {},
+                     'target_months': {'1': '2026-11-01'}, 'basin': {}, 'history': {}})
+        r = self.client.get('/farmer/api/drought-grid/')
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body['leads'], [1])
+        self.assertIn('headline', body)
+        self.client.logout()
+        self.assertNotEqual(self.client.get('/farmer/api/drought-grid/').status_code, 200)
 
     def test_non_farmer_cannot_use_farmer_api(self):
         self.client.force_login(self.viewer)
@@ -1394,6 +1198,29 @@ class FarmerRoleTests(TestCase):
         d = self.client.get(f'/farmer/api/farms/{farm_id}/irrigation/').json()
         self.assertEqual((d['available'], d['reason']), (False, 'no_crop'))
 
+    def test_irrigation_calendar_for_a_chosen_plant(self):
+        """The calendar's plant picker plans any crop on the parcel, even
+        when the farm grows something else (or nothing yet)."""
+        self.client.force_login(self.farmer)
+        today = date.today()
+        weather = [{'date': today + timedelta(days=k), 'precip': 0, 'et0': 6.0, 'tmax': 30,
+                    'wind': 10, 'precip_prob': 0} for k in range(-60, 16)]
+        farm_id = self._create(self.client, crop='', irrigated=False).json()['farm']['id']
+        url = f'/farmer/api/farms/{farm_id}/irrigation/'
+        with mock.patch('dashboard.services.irrigation_schedule.fetch_daily_water', return_value=weather):
+            d = self.client.get(url + '?crop=olive').json()
+            self.assertEqual(self.client.get(url + '?crop=nope').status_code, 400)
+            self.assertEqual(self.client.get(url + '?crop=tomato&sowing_date=bad').status_code, 400)
+            tom = self.client.get(url + f'?crop=tomato&sowing_date={(today - timedelta(days=40)).isoformat()}').json()
+        self.assertTrue(d['available'])
+        self.assertEqual((d['crop'], d['farm_crop'], d['irrigated']), ('olive', None, True))
+        self.assertTrue(d['calendar'])
+        self.assertEqual([c['date'] for c in d['calendar'] if not c['estimated']],
+                         [e['date'] for e in d['events']])
+        self.assertTrue(len(d['days']) > 10 and all('available_pct' in x for x in d['days']))
+        self.assertEqual(tom['season']['sowing_date'], (today - timedelta(days=40)).isoformat())
+        self.assertFalse(tom['sowing_assumed'])
+
 
 class IrrigationScheduleTests(SimpleTestCase):
     TODAY = date(2026, 7, 10)
@@ -1409,6 +1236,30 @@ class IrrigationScheduleTests(SimpleTestCase):
         kw.setdefault('sowing_date', date(2026, 4, 20))
         kw.setdefault('awc_mm_per_m', 140)
         return build_schedule(crop, kw.pop('weather', None) or self._weather(), self.TODAY, **kw)
+
+    def test_calendar_extends_the_plan_with_climate_estimates(self):
+        from .services.irrigation_schedule import watering_calendar
+        events = [{'date': '2026-07-12', 'gross_mm': 20.0}, {'date': '2026-07-20', 'gross_mm': 22.0}]
+        outlook = {'months': [
+            {'year': 2026, 'month': 8, 'interval_days': 5, 'dose_gross_mm': 25.0},
+            {'year': 2026, 'month': 9, 'interval_days': 10, 'dose_gross_mm': 18.0},
+            {'year': 2026, 'month': 10, 'growing_days': 0}]}
+        cal = watering_calendar('olive', events, outlook, self.TODAY, forecast_end=date(2026, 7, 25))
+        self.assertEqual([c['estimated'] for c in cal[:2]], [False, False])
+        est = [c for c in cal if c['estimated']]
+        self.assertEqual(est[0], {'date': '2026-08-01', 'gross_mm': 25.0, 'estimated': True})
+        aug = [c for c in est if c['date'].startswith('2026-08')]
+        sep = [c for c in est if c['date'].startswith('2026-09')]
+        self.assertTrue(all((date.fromisoformat(b['date']) - date.fromisoformat(a['date'])).days == 5
+                            for a, b in zip(aug, aug[1:])))
+        self.assertEqual(len(sep), 3)
+        self.assertFalse([c for c in est if c['date'] >= '2026-10'])
+        # An annual crop gets no waterings after its harvest.
+        tom = watering_calendar('tomato', [], outlook, self.TODAY, sowing_date=date(2026, 4, 20),
+                                forecast_end=date(2026, 7, 25))
+        harvest = date(2026, 4, 20) + timedelta(days=sum(__import__('dashboard.services.crop_suitability',
+                                                                    fromlist=['CROPS']).CROPS['tomato']['stages']))
+        self.assertTrue(all(date.fromisoformat(c['date']) < harvest for c in tom))
 
     def test_method_sets_dose_frequency_and_losses(self):
         drip, surface = self._plan(method='drip'), self._plan(method='surface')
@@ -2634,89 +2485,6 @@ class SentinelTileTests(TestCase):
         self.assertIn('data-mode="ndwi"', html)
 
 
-class StationClimateTests(TestCase):
-    """Continuing the two stations' daily climate (Earth Engine mocked)."""
-
-    def setUp(self):
-        import datetime as _dt
-        import pandas as _pd
-        from .services import station_climate as sc
-        self.sc = sc
-        self.region, _ = Region.objects.get_or_create(name='Ichkeul')
-        days = [_dt.date(2026, 1, 1) + _dt.timedelta(days=i) for i in range(3)]
-        self.days = days
-        self.raw = _pd.DataFrame({'tmean': [12.0, 13.0, 14.0], 'tmin': [8.0, 9.0, 10.0], 'tmax': [16.0, 17.0, 18.0],
-                                  'rh': [80.0, 75.0, 70.0], 'ws2': [2.0, 3.0, 4.0], 'solar': [9.0, 10.0, 11.0]}, index=days)
-        flat = {str(m): 0.0 for m in range(1, 13)}
-        one = {str(m): 1.0 for m in range(1, 13)}
-        cal = {'add': {'tmean': dict(flat, **{'1': -0.5}), 'tmin': flat, 'tmax': flat, 'rh': flat},
-               'ratio': {'ws2': dict(one, **{'1': 0.5})}}
-        self.cal = {'stations': {st['key']: cal for st in sc.STATIONS}}
-        self.chirps = _pd.Series({days[0]: 4.2, days[1]: 0.0})
-        self.imerg = _pd.Series({days[2]: 7.0})
-        for target, value in (('load_calibration', self.cal), ('_ee', object())):
-            p = mock.patch(f'dashboard.services.station_climate.{target}', return_value=value)
-            p.start()
-            self.addCleanup(p.stop)
-        for target, attr in (('pull_era5', 'raw'), ('pull_chirps', 'chirps'), ('pull_imerg', 'imerg')):
-            p = mock.patch(f'dashboard.services.station_climate.{target}', side_effect=lambda *a, _a=attr, **k: getattr(self, _a))
-            p.start()
-            self.addCleanup(p.stop)
-
-    def _rows(self, lat):
-        from .models import ClimateMetrics
-        return {r['measurement_date'].date() if hasattr(r['measurement_date'], 'date') else r['measurement_date']: r
-                for r in ClimateMetrics.objects.filter(latitude=lat).values()}
-
-    def test_corrections_rain_sources_and_et0(self):
-        import datetime as _dt
-        out = self.sc.update(end=_dt.date(2026, 1, 3))
-        self.assertEqual(out['st1']['created'], 3)
-        r = self._rows(37.010)
-        first = r[self.days[0]]
-        self.assertEqual(float(first['temperature_mean_c']), 11.5)          # +(-0.5) January offset
-        self.assertEqual(float(first['wind_speed_ms']), 1.0)                # x0.5 January ratio
-        self.assertEqual((float(first['rainfall_mm']), first['rainfall_source']), (4.2, 'CHIRPS'))
-        self.assertEqual((float(r[self.days[2]]['rainfall_mm']), r[self.days[2]]['rainfall_source']), (7.0, 'IMERG'))
-        self.assertGreater(float(first['evapotranspiration_et0_mmday']), 0.5)
-        self.assertLess(float(first['evapotranspiration_et0_mmday']), 3.0)
-
-    def test_provisional_rain_is_replaced_and_rerun_is_idempotent(self):
-        import datetime as _dt
-        import pandas as _pd
-        self.sc.update(end=_dt.date(2026, 1, 3))
-        # Next run restarts at the provisional IMERG day and swaps in CHIRPS.
-        self.assertEqual(self.sc._pending_start(self.region, self.sc.STATIONS[0]), self.days[2])
-        self.chirps = _pd.Series({d: v for d, v in zip(self.days, (4.2, 0.0, 6.1))})
-        out = self.sc.update(end=_dt.date(2026, 1, 3))
-        self.assertEqual(out['st1']['from'], '2026-01-03')
-        r = self._rows(37.010)[self.days[2]]
-        self.assertEqual((float(r['rainfall_mm']), r['rainfall_source']), (6.1, 'CHIRPS'))
-        from .models import ClimateMetrics
-        self.assertEqual(ClimateMetrics.objects.filter(latitude=37.010).count(), 3)
-
-    def test_original_dataset_rows_are_never_touched(self):
-        import datetime as _dt
-        from .models import ClimateMetrics, ObservationYear
-        y = ObservationYear.objects.create(label='2025')
-        ClimateMetrics.objects.create(region=self.region, year=y, measurement_date=_dt.date(2025, 12, 31),
-                                      latitude=37.010, longitude=9.731, rainfall_mm=1.0, temperature_mean_c=10.0)
-        self.sc.update(start=_dt.date(2025, 12, 1), end=_dt.date(2026, 1, 3))
-        old = ClimateMetrics.objects.get(latitude=37.010, measurement_date=_dt.date(2025, 12, 31))
-        self.assertEqual((float(old.rainfall_mm), float(old.temperature_mean_c)), (1.0, 10.0))
-
-    def test_corrected_temperatures_stay_ordered(self):
-        import pandas as _pd
-        raw = _pd.DataFrame({'tmean': [10.0], 'tmin': [9.9], 'tmax': [10.1], 'rh': [99.0], 'ws2': [1.0], 'solar': [5.0]},
-                            index=[self.days[0]])
-        cal = {'add': {'tmean': {'1': 0.0}, 'tmin': {'1': 0.5}, 'tmax': {'1': -0.5}, 'rh': {'1': 5.0}},
-               'ratio': {'ws2': {'1': 1.0}}}
-        out = self.sc.apply_calibration(raw, cal).iloc[0]
-        self.assertLessEqual(out['tmin'], out['tmean'])
-        self.assertGreaterEqual(out['tmax'], out['tmean'])
-        self.assertEqual(out['rh'], 100.0)
-
-
 class ClimateLayerTests(TestCase):
     """Temperature / rainfall / SPI-3 map layers (Earth Engine mocked)."""
 
@@ -2810,96 +2578,6 @@ class ClimateLayerTests(TestCase):
         html = self.client.get('/analysis/').content.decode()
         self.assertIn('id="zone-alert-km2"', html)
         self.assertNotIn('2 Station Origin', html)
-
-
-class StationSpeiTests(TestCase):
-    """Monthly SPEI-3 continued after the station dataset."""
-
-    def test_severity_classes_match_the_stored_thresholds(self):
-        from .services.station_climate import severity_class
-        self.assertEqual([severity_class(v) for v in (0.3, -0.48, -0.5, -0.99, -1.0, -1.5, -2.0, -3.0)],
-                         ['None', 'None', 'Abnormally Dry', 'Abnormally Dry', 'Moderate Drought',
-                          'Severe Drought', 'Extreme Drought', 'Extreme Drought'])
-
-    def test_spei_is_standard_normal_on_its_reference(self):
-        import numpy as np
-        import pandas as pd
-        from .services.station_climate import spei_from_balance
-        rng = np.random.default_rng(1)
-        idx = pd.date_range('1996-01-31', periods=360, freq='ME')
-        # rain-like (right-skewed) monthly water balance, as at the stations
-        bal = pd.Series(rng.gamma(2.0, 60.0, 360) - 150, index=idx)
-        s = spei_from_balance(bal, bal).dropna()
-        self.assertEqual(len(s), 360)
-        self.assertLess(abs(s.mean()), 0.15)
-        self.assertLess(abs(s.std() - 1), 0.15)
-        # a month much drier than any reference value is strongly negative or out of range (NaN)
-        low = spei_from_balance(pd.Series([-400.0], index=[pd.Timestamp('2026-07-31')]), bal)
-        self.assertTrue(np.isnan(low.iloc[0]) or low.iloc[0] < -2)
-
-    def test_new_months_only_and_basin_is_the_station_mean(self):
-        import datetime as _dt
-        import pandas as pd
-        from .models import DroughtIndices, ObservationYear
-        from .services import station_climate as sc
-        region, _ = Region.objects.get_or_create(name='Ichkeul')
-        y = ObservationYear.objects.create(label='2025')
-        DroughtIndices.objects.create(region=region, year=y, measurement_date=_dt.date(2025, 12, 31),
-                                      latitude=37.010, longitude=9.731, spei_3month=-0.55,
-                                      drought_severity_class='Abnormally Dry')
-        idx = pd.date_range('1996-01-31', '2026-02-28', freq='ME')
-        fake = {'st1': pd.Series(-1.0, index=idx), 'st2': pd.Series(1.0, index=idx)}
-        with mock.patch('dashboard.services.station_climate._monthly_balance',
-                        side_effect=lambda reg, st: (pd.Series(range(len(idx)), index=idx, dtype=float), _dt.date(2026, 2, 28))), \
-                mock.patch('dashboard.services.station_climate.spei_from_balance',
-                           side_effect=[fake['st1'], fake['st2']]):
-            out = sc.update_spei()
-        self.assertEqual(out['months'], ['2026-01', '2026-02'])
-        old = DroughtIndices.objects.get(latitude=37.010, measurement_date=_dt.date(2025, 12, 31))
-        self.assertEqual(float(old.spei_3month), -0.55)
-        basin = DroughtIndices.objects.get(latitude=37.0635, measurement_date=_dt.date(2026, 2, 28))
-        self.assertEqual((float(basin.spei_3month), basin.subregion), (0.0, 'merged'))
-        st1 = DroughtIndices.objects.get(latitude=37.010, measurement_date=_dt.date(2026, 1, 31))
-        self.assertEqual((st1.drought_severity_class, st1.subregion), ('Moderate Drought', 'v8_st_sub_humide'))
-
-
-class RiskScoreConsistencyTests(TestCase):
-    """The analysis risk cards: measured SPI-3, one value per day, one score scale."""
-
-    def test_spi_at_is_not_fooled_by_the_start_of_a_month(self):
-        import numpy as np
-        from .prediction_engine.physical_helpers import calculate_spi, spi_at
-        idx = pd.date_range('1990-01-01', '2026-12-02', freq='D')
-        rain = pd.Series(np.full(len(idx), 1.0), index=idx)   # the same rain every day
-        # Calendar-month SPI on 2 Dec sees Oct + Nov + only 2 days of Dec: wrongly dry.
-        self.assertLess(float(calculate_spi(rain, nmonth=3).iloc[-1]), -1)
-        # The rolling 90-day window is exactly normal.
-        self.assertAlmostEqual(spi_at(rain + np.random.default_rng(0).normal(0, 0.01, len(idx)).clip(0),
-                                      '2026-12-02'), 0.0, delta=0.6)
-
-    def test_two_stations_give_one_rain_value_per_day(self):
-        region = Region.objects.create(name='Two Stations')
-        year = ObservationYear.objects.create(label='2026')
-        for lat, rain in ((37.01, 2.0), (37.117, 4.0)):
-            for i in range(3):
-                ClimateMetrics.objects.create(region=region, year=year, measurement_date=pd.Timestamp('2026-01-01') + pd.Timedelta(days=i),
-                                              latitude=lat, longitude=9.5, rainfall_mm=rain)
-        rain = DroughtPredictionPipeline()._observed_daily_rain(region)
-        self.assertEqual(len(rain), 3)
-        self.assertEqual(rain.tolist(), [3.0, 3.0, 3.0])
-
-    def test_forecast_risk_uses_the_project_scale(self):
-        import numpy as np
-        from .services.assistant_brain import _score_from_spei
-        region = Region.objects.create(name='Scale Region')
-        year = ObservationYear.objects.create(label='2025')
-        rng = np.random.default_rng(3)
-        days = pd.date_range('2010-01-01', '2025-06-30', freq='D')
-        ClimateMetrics.objects.bulk_create([ClimateMetrics(region=region, year=year, measurement_date=d,
-                                                           rainfall_mm=float(max(0, rng.gamma(0.4, 4))))
-                                            for d in days])
-        r = DroughtPredictionPipeline().forecast_spi_risk(region, pd.Timestamp('2025-06-30'), 0)
-        self.assertEqual(r['risk'], float(_score_from_spei(r['spi3'])))
 
 
 class DroughtGridTests(TestCase):
@@ -3068,79 +2746,320 @@ class PageConsistencyTests(TestCase):
         risk = assess_drought_risk(self.region, '', '', as_of=date(2026, 11, 11))
         self.assertEqual((risk['spei'], risk['source']), (-1.2, 'single'))
 
-    # Plain static storage: the manifest one needs a collectstatic run first.
-    @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
-    def test_forecast_card_is_marked_outdated_and_shows_a_percentage(self):
-        from .models import SpeiForecast
-        SpeiForecast.objects.create(
-            region=self.region, feature_month=date(2025, 12, 1), target_month_t1=date(2026, 1, 1),
-            target_month_t3=date(2026, 3, 1), spei_t1=0.30, score_t1=20, level_t1='Low',
-            prob_drought_t1=0.141, validation_metrics={'months_behind_today': 0})
-        user = get_user_model().objects.create_user('pc', password='pw')
-        self.client.force_login(user)
-        with mock.patch('dashboard.views.prediction_views.get_region_forecast', return_value=None), \
+
+class GridRiskConsistencyTests(TestCase):
+    """Analysis page, Forecast map, PDF and APIs all read one forecast: the grid."""
+
+    TODAY = date(2026, 11, 24)
+
+    def _payload(self, skilful_current=True):
+        drivers = lambda a, b: [{'key': 'memory_long', 'label': 'Long-term deficit', 'effect': a},
+                                {'key': 'rain', 'label': 'Last month rainfall anomaly', 'effect': b}]
+        cell = lambda lat, lon, km2, s1, s2, d1: {
+            'lat': lat, 'lon': lon, 'km2': km2, 'observed': {'spei3': -0.4},
+            'forecast': {'3': {'1': {'spei': s1, 'drivers': d1}, '2': {'spei': s2, 'drivers': drivers(-0.1, 0.0)}}}}
+        return {
+            'issue_month': '2026-10-01', 'model_version': 'grid-spei-scenarios-v3',
+            'scales': {'3': {'label': 'SPEI-3', 'meaning': 'm'}, '6': {'label': 'SPEI-6', 'meaning': 'm'}},
+            'leads': [1, 2, 3],
+            'target_months': {'1': '2026-11-01', '2': '2026-12-01', '3': '2027-01-01'},
+            'skill': {'3_1': {'skilful': skilful_current, 'auc': 0.86}, '3_2': {'skilful': True, 'auc': 0.78},
+                      '3_3': {'skilful': False, 'auc': 0.6}},
+            'cells': {'A': cell(37.05, 9.45, 3.0, -1.3, -0.9, drivers(-0.8, -0.2)),
+                      'B': cell(37.15, 9.65, 1.0, -0.9, -0.7, drivers(-0.4, 0.2))},
+            'basin': {'3': {'1': {'spei': -1.2, 'p_drought': 0.55, 'target_month': '2026-11-01', 'ridge': {'spei': -1.1}},
+                            '2': {'spei': -0.8, 'p_drought': 0.35, 'target_month': '2026-12-01'},
+                            '3': {'spei': -0.3, 'p_drought': 0.2, 'target_month': '2027-01-01'}}},
+            'scenarios': {'basin': {'3': {'1': {'p10': -1.9, 'p90': -0.4, 'rain_needed_mm': 40}}}},
+            'history': {'3': [{'month': '2026-09', 'spei': 0.2}, {'month': '2026-10', 'spei': -0.6}]},
+        }
+
+    def _run(self, **kw):
+        from .models import DroughtGridForecast
+        return DroughtGridForecast.objects.create(issue_month=date(2026, 10, 1), model_version='t',
+                                                  payload=self._payload(**kw))
+
+    def test_one_scale_and_the_map_class_for_the_level(self):
+        from .services.assistant_brain import _score_from_spei
+        from .services.grid_risk import assess
+        for spei, level in ((0.3, 'Normal'), (-0.5, 'Mild'), (-1.2, 'Moderate'), (-1.7, 'Severe'), (-2.4, 'Extreme')):
+            a = assess(spei)
+            self.assertEqual(a['level'], level, spei)
+            self.assertEqual(a['score'], _score_from_spei(spei))
+
+    def test_headline_is_the_current_month_when_verified_else_the_first_lead(self):
+        from .services import grid_risk
+        s = grid_risk.summary(self._run(), today=self.TODAY)
+        h = s['headline']
+        self.assertEqual((h['lead'], h['target_month'], h['spei'], h['score'], h['level']),
+                         (1, '2026-11-01', -1.2, 48, 'Moderate'))
+        self.assertTrue(s['is_current_month'])
+        self.assertEqual((h['p10'], h['p90'], h['score_dry'], h['score_wet']), (-1.9, -0.4, 76, 18))
+        self.assertEqual(s['observed']['month'], '2026-10')
+        # Lead 1 not verified: fall back to the first verified lead, never a guess.
+        self.assertEqual(grid_risk.headline_view(self._payload(skilful_current=False), self.TODAY), ('3', 2))
+
+    def test_basin_drivers_are_the_area_weighted_cell_drivers(self):
+        from .services import grid_risk
+        d = {x['key']: x['effect'] for x in grid_risk.basin_drivers(self._payload(), '3', '1')}
+        self.assertEqual(d, {'memory_long': -0.7, 'rain': -0.1})      # (3*-0.8 + 1*-0.4)/4, (3*-0.2 + 0.2)/4
+
+    def test_forecast_map_api_and_analysis_page_show_the_same_number(self):
+        from .services import grid_risk
+        self._run()
+        self.client.force_login(get_user_model().objects.create_user('g', password='pw'))
+        with mock.patch('dashboard.services.grid_risk.timezone.localdate', return_value=self.TODAY), \
                 mock.patch('dashboard.views.prediction_views.timezone.now',
-                           return_value=datetime(2026, 11, 11, tzinfo=dt_timezone.utc)):
-            response = self.client.get('/analysis/spei-outlook/')
-        self.assertEqual(response.status_code, 200)
-        card = response.context['forecasts'][0]
-        # Lag is measured against today, not the value frozen at generation time.
-        self.assertEqual(card.months_behind, 10)
-        self.assertTrue(card.stale)
-        self.assertEqual(card.prob_pct_t1, 14)
-        html = response.content.decode()
-        self.assertIn('OUTDATED', html)
-        self.assertIn('14%', html)
-        self.assertNotIn('0.141%', html)
+                           return_value=datetime(2026, 11, 24, tzinfo=dt_timezone.utc)):
+            api = self.client.get('/api/drought-grid/').json()
+            page = self.client.get('/analysis/')
+        self.assertEqual(page.status_code, 200)
+        grid = page.context['grid']
+        k, h = api['headline']['scale'], str(api['headline']['lead'])
+        self.assertEqual((k, int(h)), (grid['scale'], grid['headline']['lead']))
+        self.assertEqual(api['basin_scores'][k][h]['score'], grid['headline']['score'])
+        self.assertEqual(api['basin_scores'][k][h]['level'], grid['headline']['level'])
+        self.assertEqual(api['basin_drivers'][k][h], grid['drivers'])
+        self.assertEqual(api['basin_scores']['3']['0']['score'], grid['observed']['score'])
+        self.assertEqual(page.context['risk_needle_deg'], round(-90 + 48 / 100 * 180, 1))
+        self.assertNotIn('risk_pts_json', page.context)
+        self.assertIn(grid_risk.insight_text(grid)[:40], grid['insight'])
+
+    def test_a_station_in_the_grid_takes_its_cell_risk(self):
+        from .services import grid_risk
+        p = self._payload()
+        self.assertEqual(grid_risk.cell_headline(p, 37.117, 9.318, '3', 1)['cell'], 'A')
+        self.assertEqual(grid_risk.cell_headline(p, 37.117, 9.318, '3', 1)['score'], 52)   # SPEI -1.3
+        self.assertIsNone(grid_risk.cell_headline(p, 36.0, 10.5, '3', 1))                  # outside the grid
+
+    def test_pdf_report_uses_the_grid_forecast(self):
+        from .models import ObservationYear, Region
+        self._run()
+        region = Region.objects.create(name='PDF Region')
+        year = ObservationYear.objects.get_or_create(label='2026')[0]
+        self.client.force_login(get_user_model().objects.create_user('p', password='pw'))
+        with mock.patch('dashboard.services.grid_risk.timezone.localdate', return_value=self.TODAY):
+            r = self.client.get(f'/api/analysis-export/?region_id={region.id}&year_id={year.id}')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r['Content-Type'], 'application/pdf')
+
+    def test_no_run_is_reported_not_invented(self):
+        from .services import grid_risk
+        s = grid_risk.summary()
+        self.assertFalse(s['available'])
+        self.assertIn('build_drought_grid', s['message'])
 
 
-class RiskBreakdownTests(TestCase):
-    """'What's driving risk?': the score's own SPI-3 plus anomalies to watch."""
+class GridClimateSignalTests(SimpleTestCase):
+	"""Risk signals come from the basin grid, against 1981-2010."""
+
+	def _monthly(self, last_rain):
+		import numpy as np
+		idx = pd.period_range('1981-01', '2026-10', freq='M')
+		rng = np.random.default_rng(1)
+		rain = rng.gamma(2.0, 25.0, len(idx))
+		rain[-1] = last_rain
+		return pd.DataFrame({'P': rain, 'PET': 80.0 + rng.normal(0, 5, len(idx)),
+							 'T': 20.0 + rng.normal(0, 1, len(idx)), 'Tmax': 26.0, 'Tmin': 14.0,
+							 'SM': 0.25 + rng.normal(0, 0.03, len(idx)), 'provisional': False}, index=idx)
+
+	def test_dry_month_pushes_toward_drought_and_wet_month_away(self):
+		from .services import risk_breakdown as rb
+		dry = {x['key']: x for x in rb.build(satellite=False, monthly=self._monthly(0.5))['signals']}
+		wet = {x['key']: x for x in rb.build(satellite=False, monthly=self._monthly(300.0))['signals']}
+		self.assertGreater(dry['rain_1m']['stress'], 1)
+		self.assertLess(wet['rain_1m']['stress'], -1)
+		self.assertEqual({'rain_3m', 'rain_1m', 'temperature', 'et0', 'soil'}, set(dry))
+		self.assertEqual(rb.build(satellite=False, monthly=self._monthly(1.0))['measured_to'], '2026-10-31')
+
+	def test_no_grid_data_gives_no_signals(self):
+		from .services import risk_breakdown as rb
+		out = rb.build(satellite=False, monthly=pd.DataFrame())
+		self.assertEqual((out['signals'], out['measured_to']), ([], None))
+
+
+class CombinedDroughtIndicatorTests(TestCase):
+    """The rule-based CDI on the 29 cells: same rule as the analysis map's Risk layer."""
+
+    RAW = {'cells': {'S01': {'spi': -1.4, 'soil': -1.2, 'veg': 0.3},     # rain + soil short
+                     'S02': {'spi': -1.6, 'soil': -0.2, 'veg': -1.5},    # rain short + plants stressed
+                     'S03': {'spi': -1.1, 'soil': 0.1, 'veg': 0.2},      # rain short only
+                     'S04': {'spi': 0.4, 'soil': -2.0, 'veg': -2.0},     # soil and plants bad but rain fine
+                     'S05': {'spi': -1.3, 'soil': None, 'veg': None}},   # no soil / vegetation data
+           'windows': {'drought': ['2026-08-27', '2026-11-24']}}
+    SECTIONS = [{'id': f'S0{i}', 'lat': 37.0 + i / 10, 'lon': 9.5, 'km2': 10.0} for i in range(1, 6)]
+
+    def test_rule(self):
+        from .services.cdi import classify
+        self.assertEqual(classify(-1.4, -1.2, 0.3), 'warning')
+        self.assertEqual(classify(-1.6, -0.2, -1.5), 'alert')
+        self.assertEqual(classify(-1.1, 0.1, 0.2), 'watch')
+        self.assertEqual(classify(-1.0, -2, -2), 'none')            # SPI-3 = -1 is not below -1
+        self.assertEqual(classify(0.4, -2.0, -2.0), 'none')         # no rain deficit, no drought
+        self.assertEqual(classify(-1.3, None, None), 'watch')       # missing data never raises the level
+        self.assertIsNone(classify(None, -2, -2))
+
+    def test_alert_wins_over_warning(self):
+        from .services.cdi import classify
+        self.assertEqual(classify(-1.5, -1.5, -1.5), 'alert')
+
+    def test_same_verdict_as_the_analysis_map_tiles(self):
+        # sentinel_tiles: watch = SPI-3 < -1; +1 if soil z < -1; set to 3 if vegetation z < -1.
+        from .services.cdi import classify, CLASSES
+        for spi in (-2.0, -1.0, -0.99, 0.0):
+            for soil in (-1.5, -1.0, 0.0):
+                for veg in (-1.5, -1.0, 0.0):
+                    level = 0
+                    if spi < -1:
+                        level = 1
+                        if soil < -1:
+                            level = 2
+                        if veg < -1:
+                            level = 3
+                    self.assertEqual(classify(spi, soil, veg), CLASSES[level], (spi, soil, veg))
+
+    def test_payload_counts_and_worst(self):
+        from .services import cdi
+        p = cdi.build(self.RAW, self.SECTIONS, {'none': 1.0})
+        self.assertEqual(p['counts'], {'none': 1, 'watch': 2, 'warning': 1, 'alert': 1})
+        self.assertEqual(p['worst'], 'alert')
+        self.assertEqual(p['cell_km2']['watch'], 20.0)
+        self.assertEqual(p['cells']['S02']['class'], 'alert')
+
+    def test_farm_takes_its_cell(self):
+        from .services import cdi
+        p = cdi.build(self.RAW, self.SECTIONS)
+        self.assertEqual(cdi.farm_status(p, 37.21, 9.5)['cell'], 'S02')
+        self.assertIsNone(cdi.farm_status(p, 36.0, 9.5))             # outside the grid
+
+    def _patch(self):
+        from .services import sentinel_tiles as s2
+        for target, value in (('cell_drought', self.RAW), ('basin_sections', self.SECTIONS),
+                              ('day_meta', {'drought_km2': {'none': 5.0}})):
+            p = mock.patch.object(s2, target, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    @override_settings(ALLOWED_HOSTS=['testserver'])
+    def test_farmer_api_gives_each_farm_its_cell(self):
+        from .models import Farm
+        self._patch()
+        User = get_user_model()
+        farmer = User.objects.create_user('cdi-farmer', password='pw-12345')
+        farmer.profile.role = 'farmer'
+        farmer.profile.save()
+        Farm.objects.create(owner=farmer, name='F', centroid_lat=37.31, centroid_lon=9.5, area_ha=2,
+                            boundary={'type': 'Polygon', 'coordinates': [[[9.5, 37.3], [9.51, 37.3], [9.51, 37.31], [9.5, 37.3]]]})
+        self.assertEqual(self.client.get('/farmer/api/drought-now/').status_code, 401)   # signed out: JSON 401
+        self.client.force_login(farmer)
+        r = self.client.get('/farmer/api/drought-now/')
+        self.assertEqual(r.status_code, 200, r.content)
+        (farm,) = r.json()['farms'].values()
+        self.assertEqual((farm['cell'], farm['class']), ('S03', 'watch'))
+
+
+class ProvisionalRainTests(TestCase):
+    """The newest months use ERA5-Land rain scaled to CHIRPS, replaced when CHIRPS arrives."""
+
+    def _seed(self):
+        from .models import GridCellClimate
+        for y in (2006, 2007, 2008):
+            for m in range(1, 13):
+                GridCellClimate.objects.create(cell='S01', month=date(y, m, 1), precip_mm=50.0, precip_era5_mm=100.0)
+
+    def test_ratio_uses_final_months_only(self):
+        from .prediction_engine import drought_grid as dg
+        rows = [{'month': date(2010, 1, 1), 'precip_mm': 30.0, 'precip_era5_mm': 60.0},
+                {'month': date(2011, 1, 1), 'precip_mm': 10.0, 'precip_era5_mm': 40.0},
+                {'month': date(2012, 1, 1), 'precip_mm': 999.0, 'precip_era5_mm': 1.0, 'provisional': True},
+                {'month': date(2003, 1, 1), 'precip_mm': 999.0, 'precip_era5_mm': 1.0},      # before the fit window
+                {'month': date(2010, 2, 1), 'precip_mm': 5.0, 'precip_era5_mm': None}]
+        self.assertEqual(dg.rain_ratios(rows), {1: 0.4})                                     # 40 / 100
+        self.assertAlmostEqual(dg.era5_to_chirps(50, date(2024, 1, 1), {1: 0.4}), 20.0)
+        self.assertIsNone(dg.era5_to_chirps(50, date(2024, 2, 1), {1: 0.4}))
+        self.assertIsNone(dg.era5_to_chirps(None, date(2024, 1, 1), {1: 0.4}))
+
+    def test_frame_keeps_the_flag(self):
+        from .prediction_engine import drought_grid as dg
+        base = {'cell': 'S01', 'tmax_c': 25.0, 'tmin_c': 12.0, 'tmean_c': 18.0, 'tdew_c': 9.0, 'wind_ms': 2.0,
+                'solar_mj': 18.0, 'soil_moisture': 0.25, 'precip_mm': 40.0}
+        df = dg.prepare_frame([dict(base, month=date(2026, 9, 1), provisional=False),
+                               dict(base, month=date(2026, 10, 1), provisional=True)])
+        self.assertEqual(list(df.provisional), [False, True])
+
+    def test_fill_then_replace_by_chirps(self):
+        from .management.commands.build_drought_grid import Command
+        from .models import GridCellClimate
+        from .prediction_engine import drought_grid as dg
+        self._seed()
+        base = {'cell': 'S01'}
+
+        def fake_fetch(ee, months, log=print, with_chirps=True):
+            return [dict(base, month=m, era5_rain=80.0, **({'chirps': 45.0} if with_chirps else {})) for m in months]
+
+        def run(end_chirps, end_era5):
+            with mock.patch('dashboard.management.commands.backfill_climate_monthly.Command._init_ee'), \
+                 mock.patch.object(dg, 'last_complete_chirps_month', return_value=end_chirps), \
+                 mock.patch.object(dg, 'last_complete_era5_month', return_value=end_era5), \
+                 mock.patch.object(dg, 'fetch_cell_months', side_effect=fake_fetch), \
+                 mock.patch.object(dg, 'fetch_era5_rain', side_effect=AssertionError('nothing to backfill')):
+                Command()._fetch(3, lambda s: None)
+
+        # CHIRPS ends in Dec 2008, ERA5-Land has Jan 2009: provisional = 80 mm x (50/100).
+        run(date(2008, 12, 1), date(2009, 1, 1))
+        jan = GridCellClimate.objects.get(cell='S01', month=date(2009, 1, 1))
+        self.assertTrue(jan.provisional)
+        self.assertAlmostEqual(jan.precip_mm, 40.0)
+        self.assertEqual(jan.precip_era5_mm, 80.0)
+        # Running again changes nothing.
+        run(date(2008, 12, 1), date(2009, 1, 1))
+        self.assertEqual(GridCellClimate.objects.filter(provisional=True).count(), 1)
+        # CHIRPS publishes January: the real rain replaces the estimate.
+        run(date(2009, 1, 1), date(2009, 1, 1))
+        jan.refresh_from_db()
+        self.assertFalse(jan.provisional)
+        self.assertEqual(jan.precip_mm, 45.0)
+        self.assertEqual(GridCellClimate.objects.filter(provisional=True).count(), 0)
+
+    def test_summary_says_when_the_issue_month_is_provisional(self):
+        from .services import grid_risk
+        t = GridRiskConsistencyTests()
+        payload = t._payload()
+        payload['provisional'] = {'months': ['2026-10']}
+        from .models import DroughtGridForecast
+        run_ = DroughtGridForecast.objects.create(issue_month=date(2026, 10, 1), model_version='t', payload=payload)
+        s = grid_risk.summary(run_, today=date(2026, 11, 24))
+        self.assertTrue(s['provisional'])
+        self.assertIn('provisional', s['insight'])
+
+
+class NavbarCountryLocationTests(TestCase):
+    """The navbar offers one country (Tunisia) and one location (Lake Ichkeul)."""
 
     def setUp(self):
-        import numpy as np
-        import pandas as _pd
-        rng = np.random.default_rng(3)
-        self.region = Region.objects.create(name='Breakdown', latitude=37.0, longitude=9.5)
-        year = ObservationYear.objects.create(label=2024)
-        days = _pd.date_range('1994-01-01', '2024-06-30', freq='D')
-        temp = 18 + 8 * np.sin(2 * np.pi * (days.dayofyear - 110) / 365)
-        rows = []
-        for d, t in zip(days, temp):
-            hot = 3.0 if d >= _pd.Timestamp('2024-06-01') else 0.0      # a heat wave in the last 30 days
-            dry = d >= _pd.Timestamp('2024-04-01')                      # and a dry spring
-            rows.append(ClimateMetrics(region=self.region, year=year, measurement_date=d.date(),
-                                       rainfall_mm=0.0 if dry else float(rng.gamma(0.5, 4)),
-                                       temperature_mean_c=float(t + hot + rng.normal(0, 0.5))))
-        ClimateMetrics.objects.bulk_create(rows, batch_size=2000)
+        from .models import Region
+        self.ichkeul = Region.objects.get_or_create(name='Ichkeul', defaults={'latitude': 37.06, 'longitude': 9.48})[0]
+        Region.objects.get_or_create(name='Morocco', defaults={'latitude': 33.5, 'longitude': -5.0})
+        self.client.force_login(get_user_model().objects.create_user('nav-viewer', password='pw-12345'))
 
-    def test_rain_sets_the_score_and_heat_is_a_signal(self):
-        from .services import risk_breakdown as rb
-        from .services.assistant_brain import _score_from_spei
-        b = rb.build(self.region, '2024-06-30', satellite=False)
-        sig = {s['key']: s for s in b['signals']}
-        self.assertTrue(sig['rain_90']['in_score'])
-        self.assertFalse(any(s['in_score'] for k, s in sig.items() if k != 'rain_90'))
-        self.assertLess(b['spi3'], -1)                               # no rain for 90 days
-        self.assertEqual(b['risk'], _score_from_spei(b['spi3']))     # the score is exactly SPI-3's
-        self.assertEqual(sig['rain_90']['pct_of_normal'], 0)
-        self.assertGreater(sig['temperature']['diff'], 2.0)          # +3 C heat wave
-        self.assertGreater(sig['temperature']['stress'], 1.0)        # hotter = toward drought
-        self.assertGreater(sig['rain_90']['stress'], 1.0)            # no rain = toward drought
+    def _options(self, html, select_id):
+        import re
+        block = re.search(rf'id="{select_id}".*?</select>', html, re.S)
+        return re.findall(r'<option value="(\d+)"[^>]*>\s*([^<]+?)\s*</option>', block.group(0)) if block else None
 
-    def test_legacy_drivers_report_a_real_deficit(self):
-        from .services import risk_breakdown as rb
-        d = rb.legacy_drivers(rb.build(self.region, '2024-06-30', satellite=False))
-        self.assertEqual(d['rainfall_deficit'], 100)                 # 0 % of normal -> 100 % deficit
-        self.assertIn('breakdown', d)
-        rows = rb.signal_rows(d['breakdown'])
-        self.assertTrue(rows[0][2].startswith('sets the score'))
+    def test_other_pages_show_only_tunisia_and_lake_ichkeul(self):
+        html = self.client.get('/analysis/').content.decode()
+        self.assertEqual(self._options(html, 'nav-region-selector'), [(str(self.ichkeul.pk), 'Tunisia')])
+        import json, re
+        lakes = json.loads(re.search(r'id="nav-lakes-json" type="application/json">(.*?)</script>', html, re.S).group(1))
+        self.assertEqual(list(lakes), ['tunisia'])
+        self.assertEqual([lake['key'] for lake in lakes['tunisia']], ['ichkeul'])
 
-    def test_strength_words(self):
-        from .services.risk_breakdown import strength
-        self.assertEqual(strength(0.2), 'near normal')
-        self.assertEqual(strength(1.5), 'clearly drier')
-        self.assertEqual(strength(-2.5), 'strongly wetter')
+    def test_overview_shows_the_same_single_choice(self):
+        html = self.client.get('/dashboard/').content.decode()
+        self.assertEqual(self._options(html, 'region-selector'), [(str(self.ichkeul.pk), 'Tunisia')])
+        self.assertNotIn('Morocco', html.split('id="region-selector"')[1].split('</select>')[0])
+        self.assertNotIn('dayet-aoua', html)
 
 
 class BackupWaterWeatherTests(SimpleTestCase):
@@ -3220,3 +3139,172 @@ class SeasonNeedTests(SimpleTestCase):
         from .services import irrigation_schedule as ir
         self.assertIsNone(ir.season_need('olive', None, date(2026, 12, 9)))
         self.assertIsNone(ir.season_need('wheat', self.clim, date(2026, 12, 9)))
+
+
+class RegionWaterBalanceTests(SimpleTestCase):
+    """Analysis page cards: rainfall, ETc, soil water and stress from the daily weather."""
+
+    def _region(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(pk=99, latitude=37.15, longitude=9.65, sample_points=[])
+
+    def _rows(self, today, rain_days):
+        return [{'date': today - timedelta(days=i), 'precip': 20.0 if i in rain_days else 0.0,
+                 'et0': 4.0} for i in range(59, -1, -1)]
+
+    def test_dry_spell_drains_the_soil_and_stresses_the_crop(self):
+        from django.core.cache import cache
+        from .services import region_water
+        cache.clear()
+        today = date(2026, 7, 15)
+        with mock.patch('dashboard.services.region_water._weather',
+                        return_value=self._rows(today, rain_days=set())), \
+                mock.patch('dashboard.services.irrigation_schedule.soil_awc', return_value=(150.0, 'loam', 'region')):
+            w = region_water.balance(self._region(), today=today)
+        self.assertEqual(w['rain_30d_mm'], 0)
+        self.assertEqual(w['et0_mm_day'], 4.0)
+        self.assertEqual(w['taw_mm'], 150)
+        self.assertLess(w['soil_water_pct'], 50)
+        self.assertGreater(w['stress_pct'], 0)
+        self.assertEqual(len(w['days']), region_water.SHOWN_DAYS)
+        self.assertEqual(w['days'][-1]['date'], today.isoformat())
+
+    def test_rain_refills_the_soil(self):
+        from django.core.cache import cache
+        from .services import region_water
+        cache.clear()
+        today = date(2026, 1, 15)
+        with mock.patch('dashboard.services.region_water._weather',
+                        return_value=self._rows(today, rain_days=set(range(0, 60, 3)))), \
+                mock.patch('dashboard.services.irrigation_schedule.soil_awc', return_value=(150.0, 'loam', 'region')):
+            w = region_water.balance(self._region(), today=today)
+        self.assertEqual(w['rain_30d_mm'], 200.0)
+        self.assertGreater(w['soil_water_pct'], 80)
+        self.assertEqual(w['stress_pct'], 0)
+
+    def test_no_weather_gives_nothing(self):
+        from django.core.cache import cache
+        from .services import region_water
+        cache.clear()
+        with mock.patch('dashboard.services.region_water._weather', return_value=None):
+            self.assertIsNone(region_water.balance(self._region(), today=date(2026, 1, 15)))
+
+
+
+class HistorySeriesTests(TestCase):
+    """Historical Observations: grid, index and probe series when the old tables are empty."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.region, _ = Region.objects.get_or_create(name='Ichkeul', defaults={'latitude': 37.16, 'longitude': 9.66})
+
+    def tearDown(self):
+        from django.core.cache import cache
+        cache.clear()       # the basin frame is cached: keep it out of other tests
+
+    def _grid(self, years=range(1981, 2027)):
+        """Two cells, a seasonal climate with year-to-year noise, every month."""
+        import numpy as np
+        from .models import GridCellClimate
+        rng = np.random.default_rng(1)
+        rows = []
+        for cell in ('S01', 'S02'):
+            for y in years:
+                for m in range(1, 13):
+                    season = np.cos((m - 1) / 12 * 2 * np.pi)          # 1 in January, -1 in July
+                    rows.append(GridCellClimate(
+                        cell=cell, month=date(y, m, 1),
+                        precip_mm=float(max(0.0, 50 + 40 * season + rng.normal(0, 20))),
+                        tmax_c=24 - 8 * season, tmin_c=14 - 6 * season, tmean_c=19 - 7 * season,
+                        tdew_c=11 - 4 * season, wind_ms=3.0, solar_mj=18 - 8 * season,
+                        soil_moisture=0.25 + 0.1 * season))
+        GridCellClimate.objects.bulk_create(rows)
+
+    def test_spi_is_standard_normal_over_the_reference_years(self):
+        import numpy as np
+        import pandas as pd
+        from .services import history_series as hs
+        idx = pd.period_range('1981-01', '2010-12', freq='M')
+        rng = np.random.default_rng(0)
+        p = pd.Series(rng.gamma(2.0, 25.0, len(idx)), index=idx)
+        p.iloc[::17] = 0.0                                   # some dry months
+        spi = hs._spi(p, pd.Series(idx.month, index=idx), 1, pd.Series(True, index=idx))
+        self.assertAlmostEqual(float(spi.mean()), 0.0, delta=0.1)
+        self.assertAlmostEqual(float(spi.std()), 1.0, delta=0.15)
+        self.assertLess(float(spi[p == 0].max()), 0)        # a dry month is below normal
+
+    def test_basin_frame_averages_the_cells_and_adds_indices(self):
+        from .services import history_series as hs
+        self._grid()
+        f = hs.basin_frame()
+        last = f.iloc[-1]
+        self.assertEqual(str(f.index[0]), '1981-01')
+        self.assertEqual(str(f.index[-1]), '2026-12')
+        self.assertAlmostEqual(last['SM_pct'], 100 * last['SM'])
+        self.assertTrue(1 <= last['RH'] <= 100)
+        self.assertGreater(last['ET0'], 0)
+        self.assertAlmostEqual(last['WB_pct'], 100 * (last['P'] - last['PET']) / last['PET'])
+        for col in ('spei1', 'spei3', 'spei12', 'spi1', 'spi3'):
+            self.assertTrue(-4 < last[col] < 4, col)
+
+    def test_api_reads_the_grid_when_the_table_is_empty(self):
+        from .views.analytics_views import historical_observations_api
+        self._grid(years=range(1981, 2027))
+        req = RequestFactory().get('/api/historical/observations/', {
+            'region_id': self.region.id, 'category': 'climate', 'metric': 'rainfall_mm', 'interval': '1y'})
+        data = json.loads(historical_observations_api(req).content)
+        self.assertTrue(data['available'])
+        self.assertEqual(data['resolution'], 'monthly')
+        self.assertIn('CHIRPS', data['source'])
+        self.assertEqual(len(data['values']), 12)            # one year = 12 months
+        self.assertEqual(data['end_date'], '2026-12-01')
+        self.assertEqual(data['start_date'], '2026-01-01')
+
+    def test_recorded_rows_win_over_the_grid(self):
+        from .views.analytics_views import historical_observations_api
+        self._grid(years=range(2020, 2027))
+        year, _ = ObservationYear.objects.get_or_create(label=str(date.today().year))
+        ClimateMetrics.objects.create(region=self.region, year=year,
+                                      measurement_date=date.today() - timedelta(days=10), rainfall_mm=12.5)
+        req = RequestFactory().get('/api/historical/observations/', {
+            'region_id': self.region.id, 'category': 'climate', 'metric': 'rainfall_mm', 'interval': '1y'})
+        data = json.loads(historical_observations_api(req).content)
+        self.assertEqual(data['values'], [12.5])
+        self.assertEqual(data['resolution'], 'records')
+
+    def test_no_source_stays_empty(self):
+        from .services import history_series as hs
+        self._grid(years=range(2020, 2027))
+        other, _ = Region.objects.get_or_create(name='Kairouan', defaults={'latitude': 35.6, 'longitude': 10.1})
+        self.assertIsNone(hs.series('climate', 'rainfall_mm', other))        # outside the grid
+        self.assertIsNone(hs.series('drought', 'pdsi_value', self.region))   # no source at all
+        self.assertIsNone(hs.series('hydrology', 'river_flow_m3s', self.region))
+
+    def test_probe_series_is_the_daily_mean_of_its_depths(self):
+        from datetime import datetime, timezone as tz
+        from .models import Sensor, SoilProbeReading
+        from .services import history_series as hs
+        probe = Sensor.objects.create(name='probe', sensor_type='soil', latitude=37.1, longitude=9.6,
+                                      region=self.region)
+        SoilProbeReading.objects.create(sensor=probe, measured_at=datetime(2026, 12, 1, 6, tzinfo=tz.utc),
+                                        moisture_1=30, moisture_2=20, moisture_3=None)     # 25
+        SoilProbeReading.objects.create(sensor=probe, measured_at=datetime(2026, 12, 1, 18, tzinfo=tz.utc),
+                                        moisture_1=None, moisture_2=35, moisture_3=None)   # 35
+        SoilProbeReading.objects.create(sensor=probe, measured_at=datetime(2026, 12, 2, 6, tzinfo=tz.utc),
+                                        moisture_1=22, moisture_2=24, moisture_3=26)       # 24
+        s = hs.series('soil', 'probe_moisture_percent', self.region)
+        self.assertEqual(s['resolution'], 'daily')
+        self.assertEqual(s['points'], [(date(2026, 12, 1), 30.0), (date(2026, 12, 2), 24.0)])
+
+
+# The Analysis page reads the daily weather; no test reaches the network for it.
+_region_weather = mock.patch('dashboard.services.region_water._weather', return_value=None)
+
+
+def setUpModule():
+    _region_weather.start()
+
+
+def tearDownModule():
+    _region_weather.stop()

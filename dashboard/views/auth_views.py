@@ -5,6 +5,7 @@ from django.contrib.auth.models import User
 from django.utils.translation import gettext as _
 
 from ..forms import FarmerSignupForm
+from ..services import login_throttle
 
 
 def _home_for(user):
@@ -33,11 +34,16 @@ def login_view(request):
     if request.method == 'POST':
         username = request.POST.get('username', '').strip()
         password = request.POST.get('password', '')
+        if login_throttle.blocked(username):
+            messages.error(request, _('Too many failed sign-ins. Try again in 15 minutes.'))
+            return render(request, 'dashboard/login.html', status=429)
         # Check if the account exists but is inactive (pending confirmation)
         # before calling authenticate(), because Django's ModelBackend returns
         # None for is_active=False users and we'd lose the specific message.
+        # Only said to someone who knows the password: otherwise it would
+        # tell anyone which usernames exist.
         user_qs = User.objects.filter(username__iexact=username).first()
-        if user_qs is not None and not user_qs.is_active:
+        if user_qs is not None and not user_qs.is_active and user_qs.check_password(password):
             messages.error(
                 request,
                 _('Your account is not yet confirmed. Please wait for an administrator to approve it before signing in.')
@@ -45,15 +51,15 @@ def login_view(request):
             return render(request, 'dashboard/login.html')
         user = authenticate(request, username=username, password=password)
         if user is not None:
+            login_throttle.succeeded(username)
             auth_login(request, user)
             next_url = request.POST.get('next') or request.GET.get('next') or _home_for(user)
             if not next_url.startswith('/') or '//' in next_url:
                 next_url = _home_for(user)
             return redirect(next_url)
-        if user_qs is None:
-            messages.error(request, _('No account found with this username.'))
-        else:
-            messages.error(request, _('Invalid username or password.'))
+        login_throttle.failed(username)
+        # One message whether or not the username exists (no account probing).
+        messages.error(request, _('Invalid username or password.'))
 
     return render(request, 'dashboard/login.html')
 

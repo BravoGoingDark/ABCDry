@@ -22,10 +22,9 @@ import re
 import requests
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Avg, Count, Max, Min
+from django.db.models import Avg
 
-from dashboard.models import (ClimateMetrics, DroughtIndices, Region,
-                              RemoteSensingMetrics, SpeiForecast)
+from dashboard.models import Region, RemoteSensingMetrics
 from dashboard.services import assistant_nlu as nlu
 from dashboard.services.crop_kb import CROP_KB, LOW_WATER_CROPS
 
@@ -348,35 +347,7 @@ def _resolve_region(region_id):
     region = Region.objects.filter(name__iexact='Ichkeul').first()
     if region:
         return region
-    busiest = (ClimateMetrics.objects.values('region')
-               .annotate(n=Count('id')).order_by('-n').first())
-    if busiest:
-        return Region.objects.filter(id=busiest['region']).first()
     return Region.objects.first()
-
-
-def _daily_climate(region, start=None, end=None, month=None):
-    """Per-date climate for a region, averaging the region's stations.
-
-    Aggregating per date (instead of taking an arbitrary first row) is what
-    stops a two-station region such as Ichkeul from returning whichever
-    station the database happened to order first.
-    """
-    qs = ClimateMetrics.objects.filter(region=region)
-    if start is not None:
-        qs = qs.filter(measurement_date__gte=start)
-    if end is not None:
-        qs = qs.filter(measurement_date__lte=end)
-    if month is not None:
-        qs = qs.filter(measurement_date__month=month)
-    return list(qs.values('measurement_date').annotate(
-        rain=Avg('rainfall_mm'), tmean=Avg('temperature_mean_c'),
-        tmax=Max('temperature_max_c'), tmin=Min('temperature_min_c'),
-        rh=Avg('relative_humidity_percent'), wind=Avg('wind_speed_ms'),
-        solar=Avg('solar_radiation_mjm2day'),
-        et0=Avg('evapotranspiration_et0_mmday'),
-        etc=Avg('evapotranspiration_etc_mmday'),
-    ).order_by('measurement_date'))
 
 
 def _total(rows, key):
@@ -518,12 +489,16 @@ def build_facts(region_id=None, crop=None, question=''):
         return {'region': 'unknown', 'data_available': False,
                 'data_warnings': ['no region is configured in the system']}
 
-    latest = ClimateMetrics.objects.filter(region=region).aggregate(
-        last=Max('measurement_date'), first=Min('measurement_date'),
-        rows=Count('id'))
-    last_date = latest['last']
-    station_count = (ClimateMetrics.objects.filter(region=region)
-                     .values('latitude', 'longitude').distinct().count()) or 1
+    # Climate comes from the basin grid (CHIRPS rain + ERA5-Land, monthly since
+    # 1981, services/basin_climate): the "30d" keys hold the last complete
+    # month, "90d" the last 3 months, and so on.
+    from .basin_climate import basin_monthly, covers
+    from . import grid_risk
+    monthly = basin_monthly() if covers(region) else None
+    if monthly is not None and not monthly.empty:
+        monthly = monthly.dropna(subset=['P'])
+    last = monthly.index[-1] if monthly is not None and len(monthly) else None
+    last_date = last.to_timestamp(how='end').date() if last is not None else None
 
     facts = {
         'region': region.name,
@@ -532,138 +507,112 @@ def build_facts(region_id=None, crop=None, question=''):
         'region_longitude': _f(region.longitude),
         'elevation_m': region.elevation_m,
         'area_km2': _f(region.area_km2),
-        'stations_aggregated': station_count,
+        'climate_source': 'CHIRPS rain + ERA5-Land, 29-cell basin grid, monthly',
         'data_available': bool(last_date),
         'measured_until': last_date,
-        'measured_from': latest['first'],
-        'climate_rows': latest['rows'],
+        'measured_from': monthly.index[0].to_timestamp().date() if last is not None else None,
+        'climate_months': int(len(monthly)) if last is not None else 0,
         'crop': crop,
         'month': MONTH_NAMES.get(last_date.month) if last_date else None,
         'season': _season(last_date.month) if last_date else None,
     }
     warnings = []
     if not last_date:
-        warnings.append('no climate measurements exist for this region')
+        warnings.append('no climate data exist for this region (the basin grid covers Ichkeul only)')
         facts['data_warnings'] = warnings
         return facts
 
-    # ── climate windows (per-date means, so stations are averaged) ──────
-    climate = {}
-    for label, days in {'30d': 30, '90d': 90, '180d': 180, '365d': 365}.items():
-        start = last_date - timedelta(days=days - 1)
-        rows = _daily_climate(region, start=start, end=last_date)
-        climate[f'rain_{label}_mm'] = _total(rows, 'rain')
-        climate[f'et0_{label}_mm'] = _total(rows, 'et0')
-        climate[f'days_with_data_{label}'] = len(rows)
-        if label in ('30d', '90d'):
-            climate[f'tmean_{label}_c'] = _mean(rows, 'tmean')
-            climate[f'tmax_{label}_c'] = _extreme(rows, 'tmax')
-            climate[f'tmin_{label}_c'] = _extreme(rows, 'tmin', biggest=False)
-            climate[f'humidity_{label}_pct'] = _mean(rows, 'rh')
-            climate[f'wind_{label}_ms'] = _mean(rows, 'wind')
-            climate[f'solar_{label}_mjm2day'] = _mean(rows, 'solar')
+    def _sum(col, n):
+        w = monthly[col].iloc[-n:]
+        return round(float(w.sum()), 1) if len(w) == n and w.notna().all() else None
 
-    rain30, et030 = climate.get('rain_30d_mm'), climate.get('et0_30d_mm')
-    if rain30 is not None and et030 is not None:
-        climate['water_balance_30d_mm'] = round(rain30 - et030, 1)
+    def _last(col, nd=1):
+        v = monthly[col].iloc[-1]
+        return round(float(v), nd) if v == v else None
 
-    # ── climatology for the current calendar month (all stored years) ───
-    month_rows = _daily_climate(region, month=last_date.month)
-    per_year = {}
-    for row in month_rows:
-        per_year[row['measurement_date'].year] = (
-            per_year.get(row['measurement_date'].year, 0.0)
-            + float(row['rain'] or 0.0))
-    if per_year:
-        totals = [round(v, 1) for v in per_year.values()]
-        clim_mean = round(sum(totals) / len(totals), 1)
-        this_year = per_year.get(last_date.year)
-        climate['rain_this_month_mm'] = round(this_year, 1) if this_year is not None else None
+    climate = {'period_last_month': str(last)}
+    for label, n in {'30d': 1, '90d': 3, '180d': 6, '365d': 12}.items():
+        climate[f'rain_{label}_mm'] = _sum('P', n)
+        climate[f'et0_{label}_mm'] = _sum('PET', n)
+    climate.update({'tmean_30d_c': _last('T'), 'tmax_30d_c': _last('Tmax'),
+                    'tmin_30d_c': _last('Tmin')})
+    if climate['rain_30d_mm'] is not None and climate['et0_30d_mm'] is not None:
+        climate['water_balance_30d_mm'] = round(climate['rain_30d_mm'] - climate['et0_30d_mm'], 1)
+    if monthly['provisional'].iloc[-1]:
+        warnings.append(f'rain for {last} is provisional (ERA5-Land scaled to CHIRPS)')
+
+    # ── climatology for the last month's calendar month (all earlier years) ─
+    same = monthly[(monthly.index.month == last.month) & (monthly.index.year < last.year)]['P']
+    if len(same):
+        clim_mean = round(float(same.mean()), 1)
+        this_month = _last('P')
+        climate['rain_this_month_mm'] = this_month
         climate['rain_month_climatology_mm'] = clim_mean
-        climate['rain_month_years_used'] = len(totals)
-        if this_year is not None and clim_mean > 0:
-            climate['rain_month_deficit_pct'] = round(
-                100 * (this_year - clim_mean) / clim_mean)
+        climate['rain_month_years_used'] = int(len(same))
+        if clim_mean > 0 and this_month is not None:
+            climate['rain_month_deficit_pct'] = round(100 * (this_month - clim_mean) / clim_mean)
 
     # ── explicitly requested period (e.g. "rainfall July 2019") ─────────
     year, month = _requested_period(question)
     if month:
-        requested = [r for r in month_rows
-                     if year is None or r['measurement_date'].year == year]
-        if requested:
+        req = monthly[(monthly.index.month == month)
+                      & ((monthly.index.year == year) if year else True)]
+        if len(req):
             facts['requested_period'] = {
                 'month': MONTH_NAMES.get(month),
                 'year': year,
-                'rain_mm': _total(requested, 'rain'),
-                'et0_mm': _total(requested, 'et0'),
-                'tmean_c': _mean(requested, 'tmean'),
-                'days': len(requested),
+                'rain_mm': round(float(req['P'].mean() if year is None else req['P'].sum()), 1),
+                'et0_mm': round(float(req['PET'].mean() if year is None else req['PET'].sum()), 1),
+                'tmean_c': round(float(req['T'].mean()), 1),
+                'months': int(len(req)),
+                'note': 'mean over all years' if year is None else None,
             }
         else:
-            warnings.append(f'no measurements are stored for '
-                            f'{MONTH_NAMES.get(month)}' + (f' {year}' if year else ''))
+            warnings.append(f'no data are stored for {MONTH_NAMES.get(month)}'
+                            + (f' {year}' if year else ''))
 
     facts['climate'] = climate
 
-    # ── drought indices (SPEI) ──────────────────────────────────────────
-    drought_rows = list(DroughtIndices.objects.filter(region=region)
-                        .order_by('-measurement_date')[:6])
-    if drought_rows:
-        newest = drought_rows[0]
+    # ── drought index and forecast: the published grid run ──────────────
+    from ..models import DroughtGridForecast
+    run = DroughtGridForecast.objects.first()
+    payload = (run.payload or {}) if run else {}
+    hist3 = (payload.get('history') or {}).get('3') or []
+    hist12 = (payload.get('history') or {}).get('12') or []
+    if hist3:
         facts['drought'] = {
-            'as_of': newest.measurement_date,
-            'spei_3month': _f(newest.spei_3month),
-            'spei_12month': _f(newest.spei_12month),
-            'spi_3month': _f(newest.spi_3month),
-            'pdsi': _f(newest.pdsi_value),
-            'severity_class': newest.drought_severity_class,
+            'as_of': str(hist3[-1]['month'])[:7],
+            'spei_3month': _f(hist3[-1].get('spei')),
+            'spei_12month': _f(hist12[-1].get('spei')) if hist12 else None,
+            'severity_class': grid_risk.assess(hist3[-1].get('spei'))['class'],
         }
-        if (len(drought_rows) > 3 and drought_rows[0].spei_3month is not None
-                and drought_rows[3].spei_3month is not None):
+        if len(hist3) > 3 and hist3[-4].get('spei') is not None and hist3[-1].get('spei') is not None:
             facts['drought']['spei_3month_change_3m'] = round(
-                float(drought_rows[0].spei_3month)
-                - float(drought_rows[3].spei_3month), 2)
+                float(hist3[-1]['spei']) - float(hist3[-4]['spei']), 2)
     else:
-        warnings.append('no SPEI/drought index rows exist for this region')
+        warnings.append('no SPEI has been computed yet (run build_drought_grid)')
 
-    # ── forecast (ordered - the previous code took an arbitrary row) ────
-    forecast = (SpeiForecast.objects.filter(region=region)
-                .order_by('-generated_at', '-feature_month').first())
-    if forecast:
+    lead1 = grid_risk._lead(payload, '3', 1) if payload else None
+    if lead1 and lead1.get('skilful'):
+        def _row(r):
+            return {'target_month': r['target_month'], 'spei': r.get('spei'),
+                    'risk_score': r.get('score'), 'level': r.get('level'),
+                    'spei_range_80pct': [r.get('p10'), r.get('p90')],
+                    'probability_drought_pct': (round(100 * r['p_drought'])
+                                                if r.get('p_drought') is not None else None)}
         facts['forecast'] = {
-            'model_version': forecast.model_version,
-            'generated_at': forecast.generated_at,
-            'feature_month': forecast.feature_month,
-            'next_month': {
-                'target_month': forecast.target_month_t1,
-                'spei': _f(forecast.spei_t1),
-                'risk_score': forecast.score_t1,
-                'level': forecast.level_t1,
-                'probability_drought_pct': (
-                    round(float(forecast.prob_drought_t1) * 100)
-                    if forecast.prob_drought_t1 is not None else None),
-            },
-            'top_drivers': forecast.top_drivers,
+            'model_version': payload.get('model_version'),
+            'method': 'scenario ensemble of past weather years (SPEI-3), with ridge driver attribution',
+            'issue_month': payload.get('issue_month'),
+            'next_month': _row(lead1),
+            'top_drivers': grid_risk.basin_drivers(payload, '3', 1)[:4],
         }
-        # T+3 is withheld unless explicitly re-enabled: it has no measured
-        # out-of-sample skill, so exposing it would invite decisions that the
-        # data cannot support.
-        if getattr(settings, 'SPEI_T3_ENABLED', False):
-            facts['forecast']['three_month'] = {
-                'target_month': forecast.target_month_t3,
-                'spei': _f(forecast.spei_t3),
-                'risk_score': forecast.score_t3,
-                'level': forecast.level_t3,
-                'probability_drought_pct': (
-                    round(float(forecast.prob_drought_t3) * 100)
-                    if forecast.prob_drought_t3 is not None else None),
-            }
-        elif forecast.spei_t3 is not None:
-            warnings.append(
-                'the 3-month outlook is withheld: it showed no predictive skill '
-                'in backtesting, so only the 1-month forecast is offered')
+        lead2 = grid_risk._lead(payload, '3', 2)
+        if lead2 and lead2.get('skilful'):
+            facts['forecast']['two_month'] = _row(lead2)
+        warnings.append('SPEI-3 has verified forecast skill only 1-2 months ahead')
     else:
-        warnings.append('no SPEI forecast has been generated for this region yet')
+        warnings.append('no skilful SPEI forecast is published for this region')
 
     # ── remote sensing ──────────────────────────────────────────────────
     rs_all = _daily_rs(region)
@@ -711,7 +660,7 @@ def build_facts(region_id=None, crop=None, question=''):
     if next_month.get('risk_score') is not None:
         summary = {'risk_score': next_month['risk_score'],
                    'risk_level': next_month.get('level'),
-                   'risk_source': 'SPEI forecast model (T+1)'}
+                   'risk_source': 'grid scenario forecast (SPEI-3, next month)'}
     elif spei3 is not None:
         summary = {'risk_score': _score_from_spei(spei3),
                    'risk_level': _spei_level(spei3),
@@ -729,9 +678,6 @@ def build_facts(region_id=None, crop=None, question=''):
             'likely' if prob >= 60 else 'possible' if prob >= 30 else 'unlikely')
     facts['summary'] = summary
 
-    if station_count > 1:
-        warnings.append(f'values are the average of {station_count} stations '
-                        'in this region')
     if climate.get('et0_30d_mm') is not None and climate['et0_30d_mm'] < 15:
         warnings.append('the stored ET0 values look implausibly low for this '
                         'region; the SPEI may be affected - verify the import')
@@ -986,20 +932,76 @@ def _headline(facts, lang):
             text += f' (score {score}/100)'
         if prob is not None:
             text += f', probabilité de sécheresse le mois prochain {prob}%'
-        return f'{text}. Source : {source}.'
+        return f'{text}. Source : {_tr(source, lang)}.'
     if lang == 'ar':
         text = f'{lead}{region}: {level}'
         if score is not None:
             text += f' (الدرجة {score}/100)'
         if prob is not None:
             text += f'، واحتمال الجفاف الشهر القادم {prob}%'
-        return f'{text}. المصدر: {source}.'
+        return f'{text}. المصدر: {_tr(source, lang)}.'
     text = f'{lead}{region}: {level}'
     if score is not None:
         text += f' (score {score}/100)'
     if prob is not None:
         text += f', probability of drought next month {prob}%'
     return f'{text}. Source: {source}.'
+
+
+# Fixed English phrases that facts/rules produce; translated when the answer is
+# written so French and Arabic answers do not mix in English fragments.
+_PHRASES = {
+    'grid scenario forecast (SPEI-3, next month)': (
+        'prévision par scénarios de la grille (SPEI-3, mois prochain)',
+        'توقعات سيناريوهات الشبكة (SPEI-3، الشهر القادم)'),
+    'observed SPEI-3 (no forecast available)': (
+        'SPEI-3 observé (aucune prévision disponible)',
+        'SPEI-3 المرصود (لا توجد توقعات)'),
+    'insufficient data': ('données insuffisantes', 'بيانات غير كافية'),
+    'SPEI-3 has verified forecast skill only 1-2 months ahead': (
+        'la prévision du SPEI-3 n\'est validée que sur 1 à 2 mois',
+        'توقعات SPEI-3 موثقة المهارة لمدة 1-2 شهر فقط'),
+    'satellite soil moisture is very low': (
+        "l'humidité du sol (satellite) est très faible",
+        'رطوبة التربة من الأقمار الصناعية منخفضة جداً'),
+    'vegetation greenness declined over the last 90 days': (
+        "la verdure de la végétation a diminué ces 90 derniers jours",
+        'انخفض اخضرار الغطاء النباتي خلال آخر 90 يوماً'),
+    'SPEI-3 has been deteriorating over the last three months': (
+        'le SPEI-3 se dégrade depuis trois mois',
+        'يتدهور مؤشر SPEI-3 منذ ثلاثة أشهر'),
+    'SPEI-3 is missing, so no reliable drought level can be stated': (
+        "le SPEI-3 est absent : aucun niveau de sécheresse fiable ne peut être donné",
+        'مؤشر SPEI-3 غير متوفر، لذا لا يمكن تحديد مستوى جفاف موثوق'),
+}
+_PHRASE_PATTERNS = (
+    (re.compile(r'^rain for (.+) is provisional \(ERA5-Land scaled to CHIRPS\)$'),
+     'la pluie de {0} est provisoire (ERA5-Land calé sur CHIRPS)',
+     'أمطار {0} أولية (ERA5-Land معايَر على CHIRPS)'),
+    (re.compile(r'^no data are stored for (.+)$'),
+     'aucune donnée enregistrée pour {0}',
+     'لا توجد بيانات مخزنة لـ {0}'),
+    (re.compile(r'^no climate data exist for this region.*$'),
+     "aucune donnée climatique pour cette région (la grille du bassin couvre Ichkeul uniquement)",
+     'لا توجد بيانات مناخية لهذه المنطقة (شبكة الحوض تغطي إشكل فقط)'),
+    (re.compile(r'^the stored ET0 values look implausibly low.*$'),
+     "les valeurs d'ET0 enregistrées semblent trop basses ; le SPEI peut être affecté - vérifiez l'import",
+     'قيم ET0 المخزنة تبدو منخفضة بشكل غير معقول؛ قد يتأثر SPEI - تحقق من الاستيراد'),
+)
+
+
+def _tr(text, lang):
+    """Translate one fixed phrase from the facts/rules into `lang`."""
+    if not text or lang not in ('fr', 'ar'):
+        return text
+    idx = 0 if lang == 'fr' else 1
+    if text in _PHRASES:
+        return _PHRASES[text][idx]
+    for rx, fr, ar in _PHRASE_PATTERNS:
+        m = rx.match(text)
+        if m:
+            return (fr, ar)[idx].format(*m.groups())
+    return text
 
 
 def _context_lines(facts, lang, keys=None):
@@ -1075,9 +1077,14 @@ def _context_lines(facts, lang, keys=None):
     if requested and requested.get('rain_mm') is not None:
         month, year, days = requested.get('month'), requested.get('year') or '', requested.get('days')
         rain = requested['rain_mm']
-        line = pick(f'{month} {year}: {rain} mm of rain over {days} days',
-                    f'{month} {year} : {rain} mm de pluie sur {days} jours',
-                    f'{month} {year}: {rain} مم مطر خلال {days} يوماً')
+        if days:
+            line = pick(f'{month} {year}: {rain} mm of rain over {days} days',
+                        f'{month} {year} : {rain} mm de pluie sur {days} jours',
+                        f'{month} {year}: {rain} مم مطر خلال {days} يوماً')
+        else:
+            line = pick(f'{month} {year}: {rain} mm of rain',
+                        f'{month} {year} : {rain} mm de pluie',
+                        f'{month} {year}: {rain} مم مطر')
         tm = requested.get('tmean_c')
         if tm is not None:
             line += pick(f', mean temperature {tm} °C', f', température moyenne {tm} °C', f'، ومتوسط الحرارة {tm} °م')
@@ -1502,12 +1509,12 @@ def fallback_answer(facts, intent, rules, lang='en', question=''):
         if note:
             prefix = {'en': 'Technical note: ', 'fr': 'Note technique : ',
                       'ar': 'ملاحظة فنية: '}.get(lang, 'Technical note: ')
-            parts.append(prefix + note + '.')
+            parts.append(prefix + _tr(note, lang) + '.')
     warnings = facts.get('data_warnings') or []
     if warnings:
         prefix = {'en': 'Data note: ', 'fr': 'Données : ',
                   'ar': 'بيانات: '}.get(lang, 'Data note: ')
-        parts.append(prefix + '; '.join(warnings) + '.')
+        parts.append(prefix + '; '.join(_tr(w, lang) for w in warnings) + '.')
     return ' '.join(part for part in parts if part)
 
 
@@ -1807,7 +1814,7 @@ def answer_question(question, region_id=None, crop=None, lang='en', use_llm=True
     digest = hashlib.md5(
         f'{intent}|{region_name}|{lang}|{model}|{data_signature(facts)}'
         f'|{context.get("signature", "")}'
-        f'|{"|".join(sorted(hit["source"] for hit in sources))}'.encode()).hexdigest()
+        f'|{"|".join(sorted(hit["source"] for hit in sources))}'.encode(), usedforsecurity=False).hexdigest()
 
     key = f'{ENGINE_VERSION}:{engine}:{digest}'
     cached = cache.get(key)

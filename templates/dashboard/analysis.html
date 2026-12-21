@@ -24,7 +24,7 @@
                     "background": "#f9f9ff",
                     "inverse-primary": "#a5d0b9",
                     "on-surface": "#151c27",
-                    "outline": "#717973",
+                    "outline": "#646c66",
                     "tertiary": "#322319",
                     "secondary": "#00677d",
                     "on-secondary": "#ffffff",
@@ -191,53 +191,35 @@
 <main id="main-content" class="flex-1 overflow-y-auto mt-16 p-6 transition-all duration-300 ease-in-out lg:ml-60">
     {% include "dashboard/_page_toolbar.html" with page_actions="dashboard/_page_actions_analysis.html" %}
 <script id="initial-data" type="application/json">{{ initial_data_json|safe }}</script>
-<!-- SECTION 1: Current Drought Status -->
-<div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-<!-- Today Risk -->
-<div class="bg-surface border border-outline-variant p-6 relative overflow-hidden group">
-<div class="flex justify-between items-start mb-4">
-<span class="font-label text-xs uppercase text-on-surface-variant">Today Risk</span>
-<span id="risk-today-badge" class="bg-yellow-100 text-yellow-800 px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border border-yellow-200">—</span>
+<script id="grid-risk" type="application/json">{{ grid_json|safe }}</script>
+<!-- SECTION 1: Drought risk, from the published grid + scenario forecast
+     (the same numbers as the Forecast page map; one source, no second model). -->
+<div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+<p class="text-[11px] text-on-surface-variant">
+{% if grid.available %}
+{% blocktrans with scale=grid.scale_label n=grid.n_cells issue=grid.issue_month|slice:":7" %}{{ scale }} drought forecast for the Ichkeul basin ({{ n }} cells), from data up to {{ issue }}. Same forecast as the Forecast page map.{% endblocktrans %}
+{% else %}{{ grid.message }}{% endif %}
+</p>
+<a href="{% url 'dashboard:spei_outlook' %}#drought-grid" class="text-[10px] font-label font-bold uppercase tracking-wider text-secondary hover:underline">{% trans "Open the forecast map" %}</a>
+</div>
+<div id="risk-cards" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+{% for i in "012" %}
+<div class="bg-surface border border-outline-variant p-6 relative overflow-hidden group" data-risk-card="{{ forloop.counter0 }}">
+<div class="flex justify-between items-start gap-2 mb-4">
+<span class="risk-card-label font-label text-xs uppercase text-on-surface-variant">—</span>
+<span class="risk-card-badge px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border border-outline-variant">—</span>
 </div>
 <div class="flex items-end gap-2 mb-2">
-<span id="risk-today-score" class="text-5xl font-black font-headline text-on-surface">—</span>
+<span class="risk-card-score text-5xl font-black font-headline text-on-surface">—</span>
 <span class="text-on-surface-variant mb-1 text-sm font-medium">/ 100</span>
 </div>
-<p id="risk-today-desc" class="text-on-surface-variant text-sm border-t border-outline-variant/30 pt-3">Loading prediction…</p>
+<p class="risk-card-meta font-label text-[11px] text-on-surface-variant">&nbsp;</p>
+<p class="risk-card-desc text-on-surface-variant text-sm border-t border-outline-variant/30 pt-3 mt-2">&nbsp;</p>
 <div class="absolute bottom-0 right-0 p-2 opacity-10 group-hover:opacity-20 transition-opacity">
-<span class="material-symbols-outlined text-6xl" data-icon="monitoring">monitoring</span>
+<span class="material-symbols-outlined text-6xl">{% cycle "history" "monitoring" "trending_up" %}</span>
 </div>
 </div>
-<!-- 7 Days Risk -->
-<div class="bg-surface border border-outline-variant p-6 relative overflow-hidden group">
-<div class="flex justify-between items-start mb-4">
-<span class="font-label text-xs uppercase text-on-surface-variant">7 Days Risk</span>
-<span id="risk-7day-badge" class="bg-orange-100 text-orange-800 px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border border-orange-200">—</span>
-</div>
-<div class="flex items-end gap-2 mb-2">
-<span id="risk-7day-score" class="text-5xl font-black font-headline text-on-surface">—</span>
-<span class="text-on-surface-variant mb-1 text-sm font-medium">/ 100</span>
-</div>
-<p id="risk-7day-desc" class="text-on-surface-variant text-sm border-t border-outline-variant/30 pt-3">Loading prediction…</p>
-<div class="absolute bottom-0 right-0 p-2 opacity-10 group-hover:opacity-20 transition-opacity">
-<span class="material-symbols-outlined text-6xl" data-icon="water_drop">water_drop</span>
-</div>
-</div>
-<!-- 30 Days Risk -->
-<div class="bg-surface border border-outline-variant p-6 relative overflow-hidden group">
-<div class="flex justify-between items-start mb-4">
-<span class="font-label text-xs uppercase text-on-surface-variant">30 Days Risk</span>
-<span id="risk-30day-badge" class="bg-red-100 text-red-800 px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border border-red-200">—</span>
-</div>
-<div class="flex items-end gap-2 mb-2">
-<span id="risk-30day-score" class="text-5xl font-black font-headline text-on-surface">—</span>
-<span class="text-on-surface-variant mb-1 text-sm font-medium">/ 100</span>
-</div>
-<p id="risk-30day-desc" class="text-on-surface-variant text-sm border-t border-outline-variant/30 pt-3">Loading prediction…</p>
-<div class="absolute bottom-0 right-0 p-2 opacity-10 group-hover:opacity-20 transition-opacity">
-<span class="material-symbols-outlined text-6xl" data-icon="emergency_home">emergency_home</span>
-</div>
-</div>
+{% endfor %}
 </div>
 <!-- SECTION 2: Heatmap & Alerts Row -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 mb-8">
@@ -256,7 +238,7 @@
     </div>
     <div class="flex flex-wrap sm:flex-nowrap gap-2 items-center w-full sm:w-auto sm:shrink-0">
       <div id="s2-mode" class="flex rounded border border-outline-variant overflow-hidden" role="group" aria-label="{% trans 'Map layer' %}">
-        <button type="button" data-mode="risk" class="s2-mode-btn px-3 py-1 text-xs font-bold uppercase bg-primary text-on-primary">{% trans "Risk" %}</button>
+        <button type="button" data-mode="risk" class="s2-mode-btn px-3 py-1 text-xs font-bold uppercase bg-primary text-on-primary" title="{% trans 'Combined Drought Indicator' %}: {% trans 'rain, soil moisture and vegetation' %}">CDI</button>
         <button type="button" data-mode="ndvi" class="s2-mode-btn px-3 py-1 text-xs font-bold uppercase bg-surface-variant text-on-surface-variant" title="{% trans 'Vegetation (NDVI), Sentinel-2' %}">NDVI</button>
         <button type="button" data-mode="ndwi" class="s2-mode-btn px-3 py-1 text-xs font-bold uppercase bg-surface-variant text-on-surface-variant" title="{% trans 'Vegetation water (NDWI), Sentinel-2' %}">NDWI</button>
         <button type="button" data-mode="temp" class="s2-mode-btn px-3 py-1 text-xs font-bold uppercase bg-surface-variant text-on-surface-variant" title="{% trans 'Temperature (30-day mean)' %}">{% trans "Temp" %}</button>
@@ -305,7 +287,7 @@
         </p>
       </div>
       <div id="risk-legend" class="bg-surface/90 backdrop-blur-md rounded-xl border border-outline-variant shadow-lg p-3 w-56">
-        <p class="font-label text-[10px] uppercase font-bold text-on-surface-variant mb-2 tracking-widest">{% trans "Drought detection" %}</p>
+        <p class="font-label text-[10px] uppercase font-bold text-on-surface-variant mb-2 tracking-widest">{% trans "Combined Drought Indicator" %}</p>
         <div class="space-y-1.5 text-[11px]">
           <div class="flex items-start gap-2"><span class="mt-0.5 w-2.5 h-2.5 shrink-0 rounded-sm" style="background:#D96565"></span><span><b>{% trans "Alert" %}</b> · {% trans "vegetation stressed" %}</span></div>
           <div class="flex items-start gap-2"><span class="mt-0.5 w-2.5 h-2.5 shrink-0 rounded-sm" style="background:#EE8434"></span><span><b>{% trans "Warning" %}</b> · {% trans "soil drying" %}</span></div>
@@ -383,12 +365,12 @@
         </span>
         <div class="min-w-0">
             <h3 class="font-headline font-bold text-sm uppercase tracking-wider leading-none truncate">{% trans "Risk Overview" %}</h3>
-            <p class="font-label text-[9px] uppercase tracking-widest text-on-surface-variant mt-1">{% trans "Measured SPEI-3" %}</p>
+            <p class="font-label text-[9px] uppercase tracking-widest text-on-surface-variant mt-1">{% if grid.available %}{% if grid.headline.lead %}{% blocktrans with scale=grid.scale_label %}{{ scale }} forecast{% endblocktrans %}{% else %}{% blocktrans with scale=grid.scale_label %}{{ scale }} observed{% endblocktrans %}{% endif %}{% else %}{% trans "No forecast" %}{% endif %}</p>
         </div>
     </div>
-    <span id="risk-overview-status" data-stale-label="{% trans "Stale" %}" data-current-label="{% trans "Current" %}" class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide {% if risk.stale %}border-orange-500/30 bg-orange-500/10 text-orange-600{% else %}border-green-500/30 bg-green-500/10 text-green-700{% endif %}">
-        <span id="risk-overview-status-dot" class="h-1.5 w-1.5 rounded-full {% if risk.stale %}bg-orange-500{% else %}bg-green-500{% endif %}"></span>
-        <span id="risk-overview-status-label">{% if risk.stale %}{% trans "Stale" %}{% else %}{% trans "Current" %}{% endif %}</span>
+    <span id="risk-overview-status" class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide {% if not grid.available or grid.stale %}border-orange-500/30 bg-orange-500/10 text-orange-600{% else %}border-green-500/30 bg-green-500/10 text-green-700{% endif %}">
+        <span class="h-1.5 w-1.5 rounded-full {% if not grid.available or grid.stale %}bg-orange-500{% else %}bg-green-500{% endif %}"></span>
+        <span>{% if not grid.available or grid.stale %}{% trans "Stale" %}{% else %}{% trans "Current" %}{% endif %}</span>
     </span>
 </div>
 <div class="flex-grow flex flex-col p-4 min-h-0 overflow-y-auto scrollbar-hide">
@@ -416,28 +398,33 @@
                 <circle cx="50" cy="50" fill="#151c27" r="4"></circle>
                 <!-- Live needle: rotates to the measured score (0 = left, 100 = right) -->
                 <g id="risk-needle" style="transform: rotate({{ risk_needle_deg }}deg); transform-origin: 50px 50px; transform-box: view-box; transition: transform .8s cubic-bezier(.4,0,.2,1);">
-                    <line id="risk-needle-line" stroke="{% if risk.band == "unknown" or not risk %}#6b7280{% else %}#151c27{% endif %}" stroke-linecap="round" stroke-width="2.2" x1="50" x2="50" y1="50" y2="10"></line>
+                    <line id="risk-needle-line" stroke="{% if grid.headline.score is None %}#6b7280{% else %}#151c27{% endif %}" stroke-linecap="round" stroke-width="2.2" x1="50" x2="50" y1="50" y2="10"></line>
                 </g>
             </svg>
         </div>
+        {% with h=grid.headline %}
         <div class="min-w-0 flex-1">
             <p class="font-label text-[9px] font-bold uppercase tracking-widest text-on-surface-variant">{% trans "Drought Risk" %}</p>
-            <p id="risk-overview-level" class="mt-1 text-lg font-bold font-headline leading-tight {% if risk %}{% if risk.band == "high" %}text-error{% elif risk.band == "moderate" %}text-orange-500{% elif risk.band == "low" %}text-green-500{% else %}text-on-surface-variant{% endif %}{% else %}text-on-surface-variant{% endif %}">
-                {{ risk.risk_level|default:"Unknown" }}
+            <p id="risk-overview-level" class="mt-1 text-lg font-bold font-headline leading-tight {% if h.band == "high" %}text-error{% elif h.band == "moderate" %}text-orange-500{% elif h.band == "low" %}text-green-500{% else %}text-on-surface-variant{% endif %}">
+                {{ h.level_label|default:_("Unknown") }}
             </p>
-            <span id="risk-overview-score-wrap" class="inline-flex items-center gap-1 mt-2 {% if risk.score is None %}hidden{% endif %}">
-                <span id="risk-overview-score" class="text-[11px] font-label font-bold px-2 py-0.5 rounded-full {% if risk.band == "high" %}bg-error/10 text-error{% elif risk.band == "moderate" %}bg-orange-500/10 text-orange-500{% elif risk.band == "low" %}bg-green-500/10 text-green-600{% else %}bg-surface-container-high text-on-surface-variant{% endif %}">
-                    {% trans "Score" %}: <span id="risk-overview-score-value">{{ risk.score|default:"—" }}</span>/100
+            {% if h.score is not None %}
+            <span class="inline-flex items-center gap-1 mt-2">
+                <span id="risk-overview-score" class="text-[11px] font-label font-bold px-2 py-0.5 rounded-full {% if h.band == "high" %}bg-error/10 text-error{% elif h.band == "moderate" %}bg-orange-500/10 text-orange-500{% else %}bg-green-500/10 text-green-600{% endif %}">
+                    {% trans "Score" %}: {{ h.score }}/100
                 </span>
             </span>
-            <p id="risk-overview-spei" class="mt-2 text-[11px] text-on-surface-variant font-mono {% if risk.spei is None %}hidden{% endif %}" title="{% trans "Measured SPEI-3 driving this level" %}">
-                {% trans "SPEI-3" %}: <span id="risk-overview-spei-value">{{ risk.spei|default:"—" }}</span><span id="risk-overview-spei-date">{% if risk.measured_on %} &middot; {{ risk.measured_on|date:"Y-m" }}{% endif %}</span>
+            <p class="mt-2 text-[11px] text-on-surface-variant font-mono">
+                {{ grid.scale_label }}: {{ h.spei|floatformat:2 }} &middot; {{ h.class_label }}
+                {% if h.p10 is not None %}<br>{% trans "80 % range" %}: {{ h.p10|floatformat:2 }} … {{ h.p90|floatformat:2 }}{% endif %}
+                {% if h.p_drought is not None %}<br>{% trans "Drought chance" %}: {% widthratio h.p_drought 1 100 %} %{% endif %}
             </p>
+            {% endif %}
             <p class="mt-1 text-[10px] leading-snug text-on-surface-variant">
-                {% trans "Measured, not forecast." %} {% trans "Source" %}: <span id="risk-overview-source">{{ risk.source_label|default:"—" }}</span>.
-                {% trans "The Forecast page map uses satellite rainfall and a 1981–2010 baseline, and its data arrives 3–6 weeks later, so its SPEI can differ." %}
+                {% trans "Basin average of the scenario forecast (past weather replayed on the water balance observed so far). Same value as the Forecast page map." %}
             </p>
         </div>
+        {% endwith %}
     </div>
 
     <!-- Colour scale: the same five levels as the gauge, with a marker at the score -->
@@ -450,8 +437,8 @@
                 <div class="w-1/5" style="background:#ef4444"></div>
                 <div class="w-1/5" style="background:#991b1b"></div>
             </div>
-            <div id="risk-scale-marker" class="absolute -top-1 h-3.5 w-1 -translate-x-1/2 rounded-full bg-[#151c27] ring-2 ring-white {% if risk.score is None %}hidden{% endif %}"
-                 style="left:{{ risk.score|default:0 }}%"></div>
+            <div id="risk-scale-marker" class="absolute -top-1 h-3.5 w-1 -translate-x-1/2 rounded-full bg-[#151c27] ring-2 ring-white {% if grid.headline.score is None %}hidden{% endif %}"
+                 style="left:{{ grid.headline.score|default:0 }}%"></div>
         </div>
         <div class="mt-1 grid grid-cols-5 text-center font-label text-[8px] uppercase tracking-wider text-on-surface-variant">
             <span>{% trans "Normal" %}</span>
@@ -465,26 +452,28 @@
     <!-- Assessment metadata -->
     <div class="mt-3 grid grid-cols-3 divide-x divide-outline-variant/60 overflow-hidden rounded-md border border-outline-variant/60 bg-surface-container-low">
         <div class="min-w-0 px-2 py-1.5 text-center">
-            <p class="font-label text-[8px] uppercase tracking-wider text-on-surface-variant">{% trans "Region" %}</p>
-            <p id="risk-overview-region" class="mt-0.5 truncate text-[10px] font-semibold text-on-surface">{{ default_region_name }}</p>
+            <p class="font-label text-[8px] uppercase tracking-wider text-on-surface-variant">{% trans "Area" %}</p>
+            <p class="mt-0.5 truncate text-[10px] font-semibold text-on-surface">{% trans "Ichkeul basin" %}</p>
         </div>
         <div class="min-w-0 px-2 py-1.5 text-center">
-            <p class="font-label text-[8px] uppercase tracking-wider text-on-surface-variant">{% trans "Reading" %}</p>
-            <p id="risk-overview-reading" class="mt-0.5 font-mono text-[10px] font-semibold text-on-surface">{% if risk.measured_on %}{{ risk.measured_on|date:"Y-m" }}{% else %}—{% endif %}</p>
+            <p class="font-label text-[8px] uppercase tracking-wider text-on-surface-variant">{% if grid.headline.lead %}{% trans "Target" %}{% else %}{% trans "Month" %}{% endif %}</p>
+            <p class="mt-0.5 font-mono text-[10px] font-semibold text-on-surface">{{ grid.headline.target_month|slice:":7"|default:"—" }}</p>
         </div>
         <div class="min-w-0 px-2 py-1.5 text-center">
-            <p class="font-label text-[8px] uppercase tracking-wider text-on-surface-variant">{% trans "Age" %}</p>
-            <p id="risk-overview-age" class="mt-0.5 font-mono text-[10px] font-semibold text-on-surface">{% if risk_age_months %}{{ risk_age_months }} mo{% else %}—{% endif %}</p>
+            <p class="font-label text-[8px] uppercase tracking-wider text-on-surface-variant">{% trans "Data to" %}</p>
+            <p class="mt-0.5 font-mono text-[10px] font-semibold text-on-surface">{{ grid.issue_month|slice:":7"|default:"—" }}</p>
         </div>
     </div>
 
-    <!-- Stale-data warning -->
-    <div id="risk-overview-warning" class="mt-3 flex items-start gap-2.5 rounded-md border border-orange-500/40 bg-orange-500/10 p-2.5 {% if not risk.stale %}hidden{% endif %}">
+    <!-- Stale / missing forecast warning -->
+    {% if not grid.available or grid.stale %}
+    <div class="mt-3 flex items-start gap-2.5 rounded-md border border-orange-500/40 bg-orange-500/10 p-2.5">
         <span class="material-symbols-outlined text-[16px] text-orange-600 mt-0.5 shrink-0">warning</span>
         <p class="text-[11px] leading-snug text-orange-700 dark:text-orange-400">
-            {% trans "This region has no recent SPEI-3 reading, so the level above is not current. Re-run the drought-index import." %}
+            {% if grid.available %}{% blocktrans with n=grid.months_behind %}The forecast was issued from data {{ n }} months old, so it is not current. Re-run: python manage.py build_drought_grid{% endblocktrans %}{% else %}{{ grid.message }}{% endif %}
         </p>
     </div>
+    {% endif %}
 
     <!-- Recommended action + map link pinned to the bottom -->
     <div class="mt-auto pt-4">
@@ -494,11 +483,11 @@
                 <p class="font-label text-[9px] font-bold uppercase tracking-widest text-on-surface-variant">{% trans "Recommended action" %}</p>
             </div>
             <p id="risk-overview-recommendation" class="text-[11px] text-on-surface-variant leading-snug">
-                {{ risk.recommendation|default:"" }}
+                {{ grid.recommendation|default:"" }}
             </p>
         </div>
-        <a class="mt-3 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-secondary hover:underline" href="#ichkeul-heatmap">
-            {% trans "See map" %} <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+        <a class="mt-3 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-secondary hover:underline" href="{% url 'dashboard:spei_outlook' %}#drought-grid">
+            {% trans "See forecast map" %} <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
         </a>
     </div>
 </div>
@@ -586,7 +575,7 @@
 <!-- Drought Risk Trend -->
 <div>
     <div class="text-[10px] font-bold font-mono uppercase tracking-wider text-on-surface-variant">Drought Risk Trend (0–100)</div>
-    <div class="text-[10px] text-on-surface-variant mb-3">{% trans "Daily model score, not SPEI. Verified useful to about 7 days ahead; the 30-day value is indicative only." %}</div>
+    <div class="text-[10px] text-on-surface-variant mb-3">{% blocktrans with scale=grid.scale_label %}Monthly {{ scale }} risk for the basin: solid = observed, dashed = forecast median with its 80 % range. Only verified lead times are drawn.{% endblocktrans %}</div>
     <div class="h-48"><canvas id="risk-chart"></canvas></div>
 </div>
 </div>
@@ -631,19 +620,27 @@
         <h3 class="font-headline font-bold text-sm uppercase tracking-wider">{% trans "What's driving risk?" %}</h3>
         <a href="{% url 'dashboard:calculations' %}" class="shrink-0 text-[10px] font-label font-bold uppercase tracking-wider text-secondary hover:underline">{% trans "Method" %}</a>
     </div>
-    <p id="drv-measured" class="mt-1 text-[10px] font-label text-on-surface-variant">{% trans "Loading…" %}</p>
+    <p id="drv-measured" class="mt-1 text-[10px] font-label text-on-surface-variant">
+        {% if grid.drivers %}{% blocktrans with scale=grid.scale_label month=grid.headline.target_month|slice:":7" %}What moves the {{ scale }} forecast for {{ month }}, basin average (same as the Forecast page).{% endblocktrans %}{% elif grid.available %}{% trans "No driver attribution: no lead time has verified skill, so the value shown is the observed one." %}{% else %}{{ grid.message }}{% endif %}
+    </p>
 
     <div class="mt-4 rounded-lg border border-outline-variant bg-surface-container-low p-4">
         <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-label font-bold uppercase tracking-wider text-secondary">{% trans "Sets the score" %}</span>
+            <span class="text-[10px] font-label font-bold uppercase tracking-wider text-secondary">{% trans "Forecast drivers" %}</span>
             <span id="drv-score" class="px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border border-outline-variant">—</span>
         </div>
-        <div id="drv-score-row" class="mt-3"></div>
-        <p class="mt-3 text-[10px] leading-relaxed text-on-surface-variant">{% trans "Risk comes from SPI-3 alone: 10 when SPI-3 is 0 or above, 40 at −1, 60 at −1.5, 80 at −2, 100 at −3." %}</p>
+        <div id="drv-score-row" class="mt-3 space-y-3"></div>
+        <div class="mt-3 grid grid-cols-3 text-[9px] font-label text-on-surface-variant">
+            <span>◀ {% trans "drier" %}</span><span class="text-center">0</span><span class="text-right">{% trans "wetter" %} ▶</span>
+        </div>
+        <p class="mt-3 text-[10px] leading-relaxed text-on-surface-variant">
+            {% trans "Effects in SPEI units from the forecast's companion linear model (exact additive attribution). Score: 10 when SPEI is 0 or above, 20 at −0.5, 40 at −1, 60 at −1.5, 80 at −2, 100 at −3." %}
+            {% if grid.headline.ridge_spei is not None %}{% blocktrans with v=grid.headline.ridge_spei|floatformat:2 %}Linear model estimate: {{ v }}.{% endblocktrans %}{% endif %}
+        </p>
     </div>
 
-    <div class="mt-5 text-[10px] font-label font-bold uppercase tracking-wider text-on-surface-variant">{% trans "Other signals to watch (not in the score)" %}</div>
-    <div id="drv-signals" class="mt-3 space-y-4"></div>
+    <div class="mt-5 text-[10px] font-label font-bold uppercase tracking-wider text-on-surface-variant">{% trans "Station readings since the forecast data (not in the score)" %}</div>
+    <div id="drv-signals" class="mt-3 space-y-4"><p class="text-[10px] text-on-surface-variant">{% trans "Loading…" %}</p></div>
     <div class="mt-3 grid grid-cols-3 text-[9px] font-label text-on-surface-variant">
         <span>◀ {% trans "wetter / cooler" %}</span><span class="text-center">{% trans "normal" %}</span><span class="text-right">{% trans "drier / hotter" %} ▶</span>
     </div>
@@ -662,7 +659,7 @@
 
 </div>
 <!-- SECTION 6: Prediction Table -->
-<div class="mb-12"><div class="flex flex-wrap items-center justify-between gap-4 mb-4"><div class="flex items-center gap-3"><h3 class="font-headline font-black text-lg uppercase tracking-widest border-b-2 border-primary-container inline-block pb-1">Prévisions Actionnables &amp; Protocole de Réponse</h3><span class="text-xs font-label text-on-surface-variant px-2 py-0.5 bg-surface-container rounded border border-outline-variant">Scénario Standard Météo-Tunisie</span></div><div class="flex items-center gap-2"><button id="btn-export-analysis-report" class="px-3 py-1.5 bg-surface border border-outline-variant text-on-surface text-xs font-medium rounded hover:bg-surface-container-low transition-colors flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">sim_card_download</span> Exporter GeoJSON / CSV</button><button onclick="alert('Protocole activé : Message SMS de vigilance transmis aux exploitants et au CRDA.')" class="px-3 py-1.5 bg-primary text-white text-xs font-bold rounded hover:bg-primary-container transition-colors flex items-center gap-1.5 shadow-sm"><span class="material-symbols-outlined text-sm">send</span> Déclencher Alerte SMS Agriculteurs</button></div></div><div class="overflow-x-auto shadow-sm rounded border border-outline-variant"><table class="w-full border-collapse bg-surface text-left"><thead><tr class="bg-surface-container font-label text-[10px] text-on-surface-variant uppercase tracking-tighter"><th class="p-4 border-b border-outline-variant">Horizon Temporel</th><th class="p-4 border-b border-outline-variant">Niveau de Risque DRI</th><th class="p-4 border-b border-outline-variant">Impact Hydro-Agricole Modélisé</th><th class="p-4 border-b border-outline-variant">Mesure Opérationnelle Recommandée</th><th class="p-4 text-center border-b border-outline-variant">Fiabilité</th><th class="p-4 text-right border-b border-outline-variant">Action Immédiate</th></tr></thead><tbody id="forecast-table-body" class="text-sm"><tr class="hover:bg-surface-container-low transition-colors"><td class="p-4 font-bold border-b border-outline-variant/30 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-yellow-500"></span> Aujourd'hui (J+0)</td><td class="p-4 border-b border-outline-variant/30"><span class="forecast-badge px-2 py-0.5 bg-yellow-100 text-yellow-800 text-[10px] font-bold uppercase border border-yellow-200 rounded">Vigilance (34)</span></td><td class="forecast-pred p-4 text-on-surface-variant border-b border-outline-variant/30 text-xs">Stress mineur des couches racinaires superficielles (0-20 cm). Nappe stable.</td><td class="forecast-action p-4 border-b border-outline-variant/30 font-medium text-xs">Maintien du calendrier d'arrosage standard et calibration des sondes tensiométriques.</td><td class="forecast-conf p-4 text-center font-label text-xs text-secondary font-bold border-b border-outline-variant/30">98%</td><td class="p-4 text-right border-b border-outline-variant/30"><button class="text-[11px] font-label uppercase font-bold text-outline hover:text-primary transition-colors">Surveiller</button></td></tr><tr class="hover:bg-surface-container-low transition-colors bg-orange-50/20"><td class="p-4 font-bold border-b border-outline-variant/30 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-orange-500"></span> À +7 Jours</td><td class="p-4 border-b border-outline-variant/30"><span class="forecast-badge px-2 py-0.5 bg-orange-100 text-orange-800 text-[10px] font-bold uppercase border border-orange-200 rounded">Sévère (52)</span></td><td class="forecast-pred p-4 text-on-surface-variant border-b border-outline-variant/30 text-xs">Déficit hydrique généralisé sur Tinja &amp; Mateur. Assèchement du lit mineur des oueds.</td><td class="forecast-action p-4 border-b border-outline-variant/30 font-medium text-xs text-orange-900">Restriction immédiate de l'irrigation pour les cultures secondaires non vivrières.</td><td class="forecast-conf p-4 text-center font-label text-xs text-secondary font-bold border-b border-outline-variant/30">85%</td><td class="p-4 text-right border-b border-outline-variant/30"><button class="px-2.5 py-1 bg-orange-100 text-orange-900 hover:bg-orange-200 rounded text-[10px] font-bold uppercase font-label transition-colors">Simuler Quotas</button></td></tr><tr class="hover:bg-surface-container-low transition-colors"><td class="p-4 font-bold border-b border-outline-variant/30 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-orange-600"></span> À +14 Jours</td><td class="p-4 border-b border-outline-variant/30"><span class="forecast-badge px-2 py-0.5 bg-orange-200 text-orange-900 text-[10px] font-bold uppercase border border-orange-300 rounded">Sévère Élevé (68)</span></td><td class="forecast-pred p-4 text-on-surface-variant border-b border-outline-variant/30 text-xs">Point de flétrissement permanent atteint pour les céréales d'hiver non irriguées.</td><td class="forecast-action p-4 border-b border-outline-variant/30 font-medium text-xs text-orange-900">Activation de la réserve auxiliaire des barrages Joumine &amp; Ghezala.</td><td class="forecast-conf p-4 text-center font-label text-xs text-secondary font-bold border-b border-outline-variant/30">72%</td><td class="p-4 text-right border-b border-outline-variant/30"><button class="px-2.5 py-1 bg-surface border border-outline-variant text-on-surface hover:bg-surface-variant rounded text-[10px] font-bold uppercase font-label transition-colors">Pré-Alerte CRDA</button></td></tr><tr class="hover:bg-surface-container-low transition-colors bg-red-50/30"><td class="p-4 font-bold border-b border-outline-variant/30 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-error"></span> À +30 Jours</td><td class="p-4 border-b border-outline-variant/30"><span class="forecast-badge px-2 py-0.5 bg-red-100 text-red-800 text-[10px] font-bold uppercase border border-red-200 rounded font-bold">Extrême (78)</span></td><td class="forecast-pred p-4 text-on-surface-variant border-b border-outline-variant/30 text-xs">Risque élevé de sur-salinisation du lac Ichkeul et rupture d'approvisionnement agro-pastoral.</td><td class="forecast-action p-4 border-b border-outline-variant/30 font-bold text-xs text-error">Déclaration officielle de l'état de calamité sécheresse &amp; moratoire sur les forages illicites.</td><td class="forecast-conf p-4 text-center font-label text-xs text-on-surface-variant font-bold border-b border-outline-variant/30">60%</td><td class="p-4 text-right border-b border-outline-variant/30"><button class="px-2.5 py-1 bg-error text-white hover:bg-red-700 rounded text-[10px] font-bold uppercase font-label transition-colors shadow-sm">Plan de Crise</button></td></tr></tbody></table></div></div>
+<div class="mb-12"><div class="flex flex-wrap items-center justify-between gap-4 mb-4"><div class="flex items-center gap-3"><h3 class="font-headline font-black text-lg uppercase tracking-widest border-b-2 border-primary-container inline-block pb-1">Prévisions Actionnables &amp; Protocole de Réponse</h3><span class="text-xs font-label text-on-surface-variant px-2 py-0.5 bg-surface-container rounded border border-outline-variant">{% trans "Scenario forecast, Ichkeul basin" %}</span></div><div class="flex items-center gap-2"><button id="btn-export-analysis-report" class="px-3 py-1.5 bg-surface border border-outline-variant text-on-surface text-xs font-medium rounded hover:bg-surface-container-low transition-colors flex items-center gap-1.5"><span class="material-symbols-outlined text-sm">sim_card_download</span> Exporter GeoJSON / CSV</button><button onclick="alert('Protocole activé : Message SMS de vigilance transmis aux exploitants et au CRDA.')" class="px-3 py-1.5 bg-primary text-white text-xs font-bold rounded hover:bg-primary-container transition-colors flex items-center gap-1.5 shadow-sm"><span class="material-symbols-outlined text-sm">send</span> Déclencher Alerte SMS Agriculteurs</button></div></div><div class="overflow-x-auto shadow-sm rounded border border-outline-variant"><table class="w-full border-collapse bg-surface text-left"><thead><tr class="bg-surface-container font-label text-[10px] text-on-surface-variant uppercase tracking-tighter"><th class="p-4 border-b border-outline-variant">Horizon Temporel</th><th class="p-4 border-b border-outline-variant">Niveau de Risque DRI</th><th class="p-4 border-b border-outline-variant">Impact Hydro-Agricole Modélisé</th><th class="p-4 border-b border-outline-variant">Mesure Opérationnelle Recommandée</th><th class="p-4 text-center border-b border-outline-variant">Fiabilité</th><th class="p-4 text-right border-b border-outline-variant">Action Immédiate</th></tr></thead><tbody id="forecast-table-body" class="text-sm"><tr><td colspan="6" class="p-4 text-xs text-on-surface-variant">—</td></tr></tbody></table></div></div>
 
 {% include 'dashboard/_partners.html' %}
 </main>
@@ -671,6 +668,10 @@
 <script src="{% static 'dashboard/js/map-tiles.js' %}"></script>
 <script>
 // ── Helpers ──────────────────────────────────────────────────────
+// Drought risk on this page = the published grid + scenario forecast
+// (services/grid_risk.py), identical to the Forecast page map.
+var GRID = null;
+try { GRID = JSON.parse(document.getElementById('grid-risk').textContent); } catch (e) { GRID = null; }
 // One scale for every risk number on the page (the project's documented
 // convention, also used by the gauge): Normal 0-20, Mild 20-40,
 // Moderate 40-60, Severe 60-80, Extreme 80-100.
@@ -696,32 +697,41 @@ function riskColor(score) {
     if (score === null || score === undefined) return '#6b7280';
     return RISK_LEVELS[riskLevel(score)].color;
 }
-function riskBadgeHTML(score) {
-    const info = riskLabel(score);
-    return '<span class="forecast-badge px-2 py-0.5 text-[10px] font-bold uppercase border rounded '+info.cls+'">'+info.text+'</span>';
+// Grid rows carry their own level (from the SPEI class, as on the Forecast map),
+// so the word never depends on re-deriving it from the rounded score.
+function levelIndex(row) {
+    if (!row || !row.level) return null;
+    for (var i = 0; i < RISK_LEVELS.length; i++) if (RISK_LEVELS[i].name === row.level) return i;
+    return null;
 }
-function recommendationFor(score) {
-    if (score === null || score === undefined) return 'Données non disponibles.';
+function rowBadge(row) {
+    var i = levelIndex(row);
+    if (i === null || row.score === null || row.score === undefined) return { text: '—', cls: 'bg-surface-container-high text-on-surface-variant border-outline-variant' };
+    return { text: (row.level_label || row.level) + ' (' + row.score + ')', cls: RISK_LEVELS[i].cls };
+}
+function rowBadgeHTML(row) {
+    var info = rowBadge(row);
+    return '<span class="forecast-badge px-2 py-0.5 text-[10px] font-bold uppercase border rounded ' + info.cls + '">' + info.text + '</span>';
+}
+function recommendationFor(score, idx) {
+    if ((score === null || score === undefined) && (idx === null || idx === undefined)) return 'Données non disponibles.';
     return [
         "Maintien du calendrier d'arrosage standard et calibration des sondes tensiométriques.",
         "Maintien du calendrier d'arrosage standard ; surveillance hebdomadaire de l'humidité du sol.",
         "Restriction de l'irrigation pour les cultures secondaires non vivrières.",
         "Restriction immédiate de l'irrigation pour les cultures secondaires non vivrières.",
         "Déclaration officielle de l'état de calamité sécheresse & moratoire sur les forages illicites."
-    ][riskLevel(score)];
+    ][idx !== null && idx !== undefined ? idx : riskLevel(score)];
 }
-function predictionText(score) {
-    if (score === null || score === undefined) return 'Données non disponibles.';
+function predictionText(score, idx) {
+    if ((score === null || score === undefined) && (idx === null || idx === undefined)) return 'Données non disponibles.';
     return [
         'Pas de stress hydrique notable. Nappe stable.',
         'Stress mineur des couches racinaires superficielles (0-20 cm). Nappe stable.',
         'Déficit hydrique modéré sur Tinja & Mateur.',
         'Déficit hydrique généralisé sur Tinja & Mateur. Assèchement du lit mineur des oueds.',
         "Risque élevé de sur-salinisation du lac Ichkeul et rupture d'approvisionnement agro-pastoral."
-    ][riskLevel(score)];
-}
-function confidenceFor(days) {
-    return Math.round(100 - days * 1.2) + '%';
+    ][idx !== null && idx !== undefined ? idx : riskLevel(score)];
 }
 
 // ── Build heatmap ────────────────────────────────────────────────
@@ -743,9 +753,10 @@ function loadBasinGeoJSON(url) {
     return window._basinGeoJSONPromise;
 }
 
-function riskBand(riskVal) {
+function riskBand(riskVal, levelName) {
     if (riskVal === null || riskVal === undefined) return { color: '#6b7280', bg: 'rgba(107, 114, 128, 0.18)', text: 'Unknown' };
-    var l = RISK_LEVELS[riskLevel(riskVal)];
+    var i = levelIndex({ level: levelName });
+    var l = RISK_LEVELS[i !== null ? i : riskLevel(riskVal)];
     return { color: l.color, bg: l.color + '2e', text: l.name };
 }
 
@@ -1042,32 +1053,7 @@ function buildHeatmap(riskToday, stationsData) {
 
     const stations = (stationsData && stationsData.length)
         ? stationsData
-        : (window._stationsData && window._stationsData.length ? window._stationsData : [
-            {
-                name: 'v8 st humide inf',
-                label: 'Station Humide Inférieure',
-                lat: 37.117,
-                lon: 9.318,
-                rain_mm: 28.0,
-                temp_c: 11.1,
-                humidity: 90,
-                spei: -0.12,
-                severity: 'Normal / Mild',
-                risk_score: 52
-            },
-            {
-                name: 'v8 st sub humide',
-                label: 'Station Sub-Humide',
-                lat: 37.010,
-                lon: 9.731,
-                rain_mm: 31.6,
-                temp_c: 11.1,
-                humidity: 86,
-                spei: -0.55,
-                severity: 'Abnormally Dry',
-                risk_score: 61
-            }
-        ]);
+        : (window._stationsData || []);
 
     // ── Heat surface + basin borders (needs the catchment outline) ──
     loadBasinGeoJSON(container.dataset.basinUrl)
@@ -1106,10 +1092,16 @@ function buildHeatmap(riskToday, stationsData) {
         });
 
     // ── Station Markers & Visual Badges ──
+    // The two ground-station markers are hidden on request; flip to true to show them again.
+    const SHOW_STATION_MARKERS = false;
     state.stationGroup.clearLayers();
-    stations.forEach(st => {
+    (SHOW_STATION_MARKERS ? stations : []).forEach(st => {
         const riskVal = stationRisk(st, riskToday);
-        const band = riskBand(riskVal);
+        const band = riskBand(riskVal, st.risk_level);
+        const riskTxt = riskVal === null || riskVal === undefined ? '—' : riskVal;
+        const riskWhy = st.risk_source === 'grid_cell'
+            ? (GRID && GRID.available ? GRID.scale_label + ' ' + (GRID.headline.lead ? 'forecast ' : '') + (GRID.headline.target_month || '').slice(0, 7) + ' · cell ' + st.grid_cell : 'grid cell ' + st.grid_cell)
+            : (st.risk_source === 'station_spei' ? 'measured SPEI-3 (station, outside the grid)' : '');
         const badgeColor = band.color;
         const badgeBg = band.bg;
 
@@ -1141,10 +1133,15 @@ function buildHeatmap(riskToday, stationsData) {
                         <div class="font-bold text-sm text-slate-900">${st.label}</div>
                     </div>
                     <span class="px-2 py-0.5 rounded text-[11px] font-bold" style="background:${badgeBg}; color:${badgeColor};">
-                        Risk ${riskVal}
+                        ${band.text} · ${riskTxt}
                     </span>
                 </div>
                 <div class="space-y-1.5 text-xs">
+                    ${riskWhy ? `
+                    <div class="flex justify-between gap-3 py-0.5 border-b border-slate-100">
+                        <span class="text-slate-500 font-medium">Risk from</span>
+                        <span class="font-mono text-[10px] font-bold text-slate-800 text-right">${riskWhy}${st.risk_spei !== null && st.risk_spei !== undefined ? ' (SPEI ' + Number(st.risk_spei).toFixed(2) + ')' : ''}</span>
+                    </div>` : ''}
                     <div class="flex justify-between py-0.5 border-b border-slate-100">
                         <span class="text-slate-500 font-medium">Coordinates</span>
                         <span class="font-mono font-bold text-slate-800">${Number(st.lat).toFixed(4)}°N, ${Number(st.lon).toFixed(4)}°E</span>
@@ -1166,7 +1163,7 @@ function buildHeatmap(riskToday, stationsData) {
                     </div>` : ''}
                     ${st.spei !== null && st.spei !== undefined ? `
                     <div class="flex justify-between py-0.5">
-                        <span class="text-slate-500 font-medium">SPEI-3</span>
+                        <span class="text-slate-500 font-medium">Measured SPEI-3 (station)</span>
                         <span class="font-mono font-bold text-slate-800">${Number(st.spei).toFixed(2)}</span>
                     </div>` : ''}
                     ${st.date ? `
@@ -1185,7 +1182,7 @@ function buildHeatmap(riskToday, stationsData) {
                     <b style="font-size:11px; color:#f8fafc;">${st.label}</b>
                 </div>
                 <div style="font-family:monospace; font-size:10px; color:#94a3b8;">${Number(st.lat).toFixed(4)}°N, ${Number(st.lon).toFixed(4)}°E</div>
-                <div style="font-size:10px; margin-top:2px; font-weight:600; color:${badgeColor};">${band.text} &bull; Risk ${riskVal}</div>
+                <div style="font-size:10px; margin-top:2px; font-weight:600; color:${badgeColor};">${band.text} &bull; Risk ${riskTxt}</div>
             </div>
         `;
 
@@ -1203,16 +1200,16 @@ function buildHeatmap(riskToday, stationsData) {
     var tsEl = document.getElementById('heatmap-last-updated');
     if (tsEl) {
         var now = new Date();
-        tsEl.textContent = 'Updated ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' (' + stations.length + ' Stations)';
+        tsEl.textContent = 'Updated ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     }
 }
 
 // ── What's driving risk? ─────────────────────────────────────────
 var DRV_T = {
-    rain_90: "{% filter escapejs %}{% trans 'Rainfall, last 90 days' %}{% endfilter %}",
-    rain_30: "{% filter escapejs %}{% trans 'Rainfall, last 30 days' %}{% endfilter %}",
-    temperature: "{% filter escapejs %}{% trans 'Temperature, last 30 days' %}{% endfilter %}",
-    et0: "{% filter escapejs %}{% trans 'Evaporative demand (ET0), 30 days' %}{% endfilter %}",
+    rain_3m: "{% filter escapejs %}{% trans 'Rainfall, last 3 months' %}{% endfilter %}",
+    rain_1m: "{% filter escapejs %}{% trans 'Rainfall, last month' %}{% endfilter %}",
+    temperature: "{% filter escapejs %}{% trans 'Temperature, last month' %}{% endfilter %}",
+    et0: "{% filter escapejs %}{% trans 'Evaporative demand (ET0), last month' %}{% endfilter %}",
     soil: "{% filter escapejs %}{% trans 'Soil moisture, 0–28 cm' %}{% endfilter %}",
     vegetation: "{% filter escapejs %}{% trans 'Vegetation (NDVI)' %}{% endfilter %}",
     ofNormal: "{% filter escapejs %}{% trans 'of normal' %}{% endfilter %}",
@@ -1231,10 +1228,7 @@ var DRV_T = {
     sd: "{% filter escapejs %}{% trans 'sd' %}{% endfilter %}",
     measured: "{% filter escapejs %}{% trans 'Measured up to' %}{% endfilter %}",
     unavailable: "{% filter escapejs %}{% trans 'Breakdown not available for this prediction.' %}{% endfilter %}",
-    satMissing: "{% filter escapejs %}{% trans 'Soil and vegetation need Earth Engine, which is unreachable right now.' %}{% endfilter %}",
-    insightRain: "{% filter escapejs %}{% trans 'Rain over the last 90 days is __PCT__ of normal (SPI-3 __SPI__), so drought risk is __LEVEL__ (__RISK__/100).' %}{% endfilter %}",
-    insightWatch: "{% filter escapejs %}{% trans 'Watch: __LIST__.' %}{% endfilter %}",
-    insightCalm: "{% filter escapejs %}{% trans 'No other signal points toward drought.' %}{% endfilter %}"
+    satMissing: "{% filter escapejs %}{% trans 'Soil and vegetation need Earth Engine, which is unreachable right now.' %}{% endfilter %}"
 };
 function drvFill(t, reps) {
     Object.keys(reps).forEach(function(k) { t = t.split('__' + k + '__').join(reps[k]); });
@@ -1249,7 +1243,7 @@ function drvStrength(sig) {
 }
 function drvSigned(v, d) { return (v > 0 ? '+' : '') + Number(v).toFixed(d); }
 function drvValue(sig) {
-    if (sig.key === 'rain_90' || sig.key === 'rain_30')
+    if (sig.key === 'rain_3m' || sig.key === 'rain_1m')
         return Math.round(sig.value) + ' mm · ' + sig.pct_of_normal + '% ' + DRV_T.ofNormal;
     if (sig.key === 'temperature') return sig.value.toFixed(1) + ' °C · ' + drvSigned(sig.diff, 1) + ' °C ' + DRV_T.vsNormal;
     if (sig.key === 'et0') return Math.round(sig.value) + ' mm · ' + drvSigned(sig.diff_pct, 0) + '% ' + DRV_T.vsNormal;
@@ -1271,245 +1265,241 @@ function drvRow(sig) {
         + '<div class="absolute inset-y-0 rounded-full" style="left:' + left + '%;width:' + w + '%;background:' + col + '"></div></div>'
         + '<div class="mt-1 font-label text-[11px] text-on-surface-variant">' + drvValue(sig) + '</div></div>';
 }
-function renderDrivers(bd, riskToday) {
-    var measured = document.getElementById('drv-measured');
-    var scoreRow = document.getElementById('drv-score-row');
-    var list = document.getElementById('drv-signals');
-    var badgeEl = document.getElementById('drv-score');
-    if (!scoreRow || !list) return;
-    if (!bd || !bd.signals) {
-        measured.textContent = DRV_T.unavailable;
-        scoreRow.innerHTML = '';
-        list.innerHTML = '';
-        return;
+var GRID_T = {
+    observed: "{% filter escapejs %}{% trans 'Last observed' %}{% endfilter %}",
+    forecast: "{% filter escapejs %}{% trans 'Forecast' %}{% endfilter %}",
+    thisMonth: "{% filter escapejs %}{% trans 'This month (forecast)' %}{% endfilter %}",
+    observedNote: "{% filter escapejs %}{% trans 'Measured water balance of the last complete month (CHIRPS rain − ET0). Not a forecast.' %}{% endfilter %}",
+    noSkill: "{% filter escapejs %}{% trans 'No verified skill this far ahead: read it as the climate range, not a forecast.' %}{% endfilter %}",
+    chance: "{% filter escapejs %}{% trans 'drought chance' %}{% endfilter %}",
+    range: "{% filter escapejs %}{% trans '80 % range' %}{% endfilter %}",
+    verified: "{% filter escapejs %}{% trans 'not verified' %}{% endfilter %}",
+    lead: "{% filter escapejs %}{% trans 'month(s) ahead' %}{% endfilter %}",
+    rising: "{% filter escapejs %}{% trans 'Rising' %}{% endfilter %}",
+    falling: "{% filter escapejs %}{% trans 'Falling' %}{% endfilter %}",
+    stable: "{% filter escapejs %}{% trans 'Stable' %}{% endfilter %}",
+    riskIn: "{% filter escapejs %}{% trans 'Risk __SCORE__/100 in __MONTH__' %}{% endfilter %}",
+    noDrivers: "{% filter escapejs %}{% trans 'No driver attribution for this view.' %}{% endfilter %}",
+    obsLine: "{% filter escapejs %}{% trans 'Observed' %}{% endfilter %}",
+    fcLine: "{% filter escapejs %}{% trans 'Forecast median' %}{% endfilter %}",
+    drivers: {
+        memory_long: "{% filter escapejs %}{% trans 'Long-term water deficit already accumulated (6–24 months)' %}{% endfilter %}",
+        memory_short: "{% filter escapejs %}{% trans 'Recent water balance (last 1–3 months)' %}{% endfilter %}",
+        rain: "{% filter escapejs %}{% trans 'Last month rainfall anomaly' %}{% endfilter %}",
+        heat: "{% filter escapejs %}{% trans 'Evaporative demand and temperature (ET0, heat)' %}{% endfilter %}",
+        soil: "{% filter escapejs %}{% trans 'Soil moisture (0–28 cm)' %}{% endfilter %}",
+        season: "{% filter escapejs %}{% trans 'Season of the target month' %}{% endfilter %}"
     }
-    measured.textContent = DRV_T.measured + ' ' + bd.measured_to;
-    var info = riskLabel(riskToday !== undefined && riskToday !== null ? riskToday : bd.risk);
-    if (badgeEl && info.text) {
-        badgeEl.textContent = info.text;
-        badgeEl.className = 'px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border ' + info.cls;
-    }
-    var inScore = bd.signals.filter(function(s) { return s.in_score; });
-    var others = bd.signals.filter(function(s) { return !s.in_score; });
-    scoreRow.innerHTML = inScore.map(drvRow).join('')
-        + (bd.spi3 !== null && bd.spi3 !== undefined
-            ? '<div class="mt-2 text-[11px] font-label text-on-surface">SPI-3 <b>' + drvSigned(bd.spi3, 2) + '</b></div>' : '');
-    var hasSat = others.some(function(s) { return s.key === 'soil' || s.key === 'vegetation'; });
-    list.innerHTML = others.map(drvRow).join('')
-        + (hasSat ? '' : '<p class="text-[10px] text-on-surface-variant">' + DRV_T.satMissing + '</p>');
+};
+var ACTION_BTN = [
+    ['Surveiller', 'text-[11px] font-label uppercase font-bold text-outline hover:text-primary'],
+    ['Surveiller', 'text-[11px] font-label uppercase font-bold text-outline hover:text-primary'],
+    ['Simuler Quotas', 'px-2.5 py-1 bg-orange-100 text-orange-900 hover:bg-orange-200 rounded text-[10px] font-bold uppercase font-label'],
+    ['Pré-Alerte CRDA', 'px-2.5 py-1 bg-surface border border-outline-variant text-on-surface hover:bg-surface-variant rounded text-[10px] font-bold uppercase font-label'],
+    ['Plan de Crise', 'px-2.5 py-1 bg-error text-white hover:bg-red-700 rounded text-[10px] font-bold uppercase font-label shadow-sm']
+];
+function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
 }
-function driverInsight(bd, riskToday) {
-    if (!bd || !bd.signals) return DRV_T.unavailable;
-    var risk = riskToday !== undefined && riskToday !== null ? riskToday : bd.risk;
-    var rain = bd.signals.filter(function(s) { return s.key === 'rain_90'; })[0];
-    var level = RISK_LEVELS[riskLevel(risk)].name.toLowerCase();
-    var out = rain && bd.spi3 !== null && bd.spi3 !== undefined
-        ? drvFill(DRV_T.insightRain, { PCT: rain.pct_of_normal + '%', SPI: drvSigned(bd.spi3, 2), LEVEL: level, RISK: Math.round(risk) })
-        : '';
-    var watch = bd.signals.filter(function(s) { return !s.in_score && s.stress >= 1; })
-        .map(function(s) { return DRV_T[s.key].toLowerCase() + ' (' + drvStrength(s) + ')'; });
-    return (out + ' ' + (watch.length ? drvFill(DRV_T.insightWatch, { LIST: watch.join(', ') }) : DRV_T.insightCalm)).trim();
+function monthName(iso) {
+    if (!iso) return '—';
+    var d = new Date(String(iso).slice(0, 7) + '-01T00:00:00');
+    return d.toLocaleDateString(document.documentElement.lang || 'fr', { month: 'long', year: 'numeric' });
+}
+function pctOf(p) { return p === null || p === undefined ? '—' : Math.round(p * 100) + ' %'; }
+function rowMeta(row) {
+    if (!row || row.spei === null || row.spei === undefined) return '—';
+    var out = (GRID ? GRID.scale_label : 'SPEI') + ' ' + drvSigned(row.spei, 2) + ' · ' + (row.class_label || '');
+    if (row.p_drought !== null && row.p_drought !== undefined) out += ' · ' + GRID_T.chance + ' ' + pctOf(row.p_drought);
+    return out;
 }
 
-// ── Main update function ─────────────────────────────────────────
+// ── Grid forecast: cards, drivers, forecast table, trend text ─────
+function gridDriverRow(d, maxAbs) {
+    var w = Math.round(Math.abs(d.effect) / maxAbs * 50);
+    var left = d.effect < 0 ? 50 - w : 50;
+    var col = d.effect < 0 ? '#c2410c' : '#2563eb';
+    var label = GRID_T.drivers[d.key] || d.label;
+    return '<div><div class="flex justify-between items-baseline gap-2 mb-1.5">'
+        + '<span class="text-xs font-bold text-on-surface">' + escHtml(label) + '</span>'
+        + '<span class="shrink-0 text-[10px] font-label font-bold" style="color:' + col + '">' + drvSigned(d.effect, 2) + '</span></div>'
+        + '<div class="relative h-2 bg-surface-variant rounded-full overflow-hidden">'
+        + '<div class="absolute inset-y-0 left-1/2 w-px bg-outline"></div>'
+        + '<div class="absolute inset-y-0 rounded-full" style="left:' + left + '%;width:' + w + '%;background:' + col + '"></div></div></div>';
+}
+function renderGridRisk() {
+    var G = GRID;
+    var cards = document.querySelectorAll('[data-risk-card]');
+    var tbody = document.getElementById('forecast-table-body');
+    var setText = function (id, txt) { var el = document.getElementById(id); if (el) el.textContent = txt; };
+    if (!G || !G.available) {
+        var msg = (G && G.message) || '—';
+        cards.forEach(function (c) { c.querySelector('.risk-card-desc').textContent = msg; });
+        if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-xs text-on-surface-variant">' + escHtml(msg) + '</td></tr>';
+        ['insight-text', 'driver-insight-text', 'trend-text', 'forecast-text'].forEach(function (id) { setText(id, msg); });
+        return;
+    }
+    var h = G.headline;
+
+    // Cards: last observed month, the headline month, then the following lead.
+    var shown = [];
+    if (G.observed) shown.push({ label: GRID_T.observed + ' · ' + monthName(G.observed.month), row: G.observed, desc: GRID_T.observedNote });
+    if (h.lead) shown.push({ label: (G.is_current_month ? GRID_T.thisMonth : GRID_T.forecast) + ' · ' + monthName(h.target_month), row: h });
+    G.leads.forEach(function (r) { if (r.lead > h.lead && shown.length < 3) shown.push({ label: GRID_T.forecast + ' · ' + monthName(r.target_month), row: r }); });
+    cards.forEach(function (card, i) {
+        var c = shown[i];
+        card.classList.toggle('hidden', !c);
+        if (!c) return;
+        var b = rowBadge(c.row);
+        card.querySelector('.risk-card-label').textContent = c.label;
+        var badge = card.querySelector('.risk-card-badge');
+        badge.textContent = b.text;
+        badge.className = 'risk-card-badge px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border ' + b.cls;
+        card.querySelector('.risk-card-score').textContent = c.row.score === null || c.row.score === undefined ? '—' : c.row.score;
+        card.querySelector('.risk-card-meta').textContent = rowMeta(c.row);
+        var unverified = c.row.lead && !c.row.skilful;
+        card.style.opacity = unverified ? 0.55 : '';
+        card.querySelector('.risk-card-desc').textContent = c.desc || (unverified ? GRID_T.noSkill : recommendationFor(c.row.score, levelIndex(c.row)));
+    });
+
+    // Drivers of the headline forecast (basin average of the map's cell drivers).
+    var db = document.getElementById('drv-score');
+    if (db) {
+        var hb = rowBadge(h);
+        db.textContent = hb.text;
+        db.className = 'px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border ' + hb.cls;
+    }
+    var dr = document.getElementById('drv-score-row');
+    if (dr) {
+        var maxAbs = Math.max(0.5, Math.max.apply(null, (G.drivers || []).map(function (d) { return Math.abs(d.effect); }).concat([0])));
+        dr.innerHTML = (G.drivers && G.drivers.length)
+            ? G.drivers.map(function (d) { return gridDriverRow(d, maxAbs); }).join('')
+            : '<p class="text-[10px] text-on-surface-variant">' + GRID_T.noDrivers + '</p>';
+    }
+
+    setText('insight-text', G.insight || '');
+    setText('driver-insight-text', G.insight || '');
+    var from = G.observed;
+    if (from && from.score !== null && h.score !== null && h.lead) {
+        var delta = h.score - from.score;
+        setText('trend-text', (delta > 0 ? GRID_T.rising : delta < 0 ? GRID_T.falling : GRID_T.stable)
+            + ': ' + from.score + ' → ' + h.score + ' (' + from.month + ' → ' + String(h.target_month).slice(0, 7) + ')');
+    } else {
+        setText('trend-text', GRID_T.stable);
+    }
+    setText('forecast-text', h.score === null ? '—'
+        : drvFill(GRID_T.riskIn, { SCORE: h.score, MONTH: monthName(h.target_month) })
+          + (h.p_drought !== null && h.p_drought !== undefined ? ' · ' + GRID_T.chance + ' ' + pctOf(h.p_drought) : ''));
+
+    // Forecast table: the headline lead and the next ones, unverified rows greyed.
+    if (tbody) {
+        var rows = G.leads.filter(function (r) { return r.lead >= Math.max(1, h.lead); }).slice(0, 4);
+        tbody.innerHTML = rows.map(function (r) {
+            var i = levelIndex(r);
+            var btn = ACTION_BTN[i === null ? 0 : i];
+            var conf = r.skilful ? 'AUC ' + Number(r.auc).toFixed(2) : GRID_T.verified;
+            return '<tr class="hover:bg-surface-container-low transition-colors" style="' + (r.skilful ? '' : 'opacity:.55') + '">'
+                + '<td class="p-4 font-bold border-b border-outline-variant/30"><span class="inline-block w-2 h-2 rounded-full mr-2" style="background:' + (i === null ? '#6b7280' : RISK_LEVELS[i].color) + '"></span>'
+                + escHtml(monthName(r.target_month)) + '<div class="text-[10px] font-label font-normal text-on-surface-variant">+' + r.lead + ' ' + GRID_T.lead + '</div></td>'
+                + '<td class="p-4 border-b border-outline-variant/30">' + rowBadgeHTML(r)
+                + '<div class="mt-1 text-[10px] font-label text-on-surface-variant">' + escHtml(rowMeta(r)) + '</div>'
+                + (r.p10 !== null && r.p10 !== undefined ? '<div class="text-[10px] font-label text-on-surface-variant">' + GRID_T.range + ' ' + drvSigned(r.p10, 2) + ' … ' + drvSigned(r.p90, 2) + '</div>' : '') + '</td>'
+                + '<td class="p-4 text-on-surface-variant border-b border-outline-variant/30 text-xs">' + escHtml(r.skilful ? predictionText(r.score, i) : GRID_T.noSkill) + '</td>'
+                + '<td class="p-4 border-b border-outline-variant/30 font-medium text-xs">' + escHtml(recommendationFor(r.score, i)) + '</td>'
+                + '<td class="p-4 text-center font-label text-xs text-secondary font-bold border-b border-outline-variant/30">' + conf + '</td>'
+                + '<td class="p-4 text-right border-b border-outline-variant/30"><button class="' + btn[1] + ' transition-colors">' + btn[0] + '</button></td></tr>';
+        }).join('') || '<tr><td colspan="6" class="p-4 text-xs text-on-surface-variant">' + GRID_T.noSkill + '</td></tr>';
+    }
+}
+
+// Station readings newer than the forecast data: shown, never scored.
+function renderStationSignals(bd) {
+    var list = document.getElementById('drv-signals');
+    if (!list) return;
+    if (!bd || !bd.signals || !bd.signals.length) {
+        list.innerHTML = '<p class="text-[10px] text-on-surface-variant">' + DRV_T.unavailable + '</p>';
+        return;
+    }
+    var hasSat = bd.signals.some(function (s) { return s.key === 'soil' || s.key === 'vegetation'; });
+    list.innerHTML = '<p class="text-[10px] font-label text-on-surface-variant">' + DRV_T.measured + ' ' + escHtml(bd.measured_to) + '</p>'
+        + bd.signals.map(drvRow).join('')
+        + (hasSat ? '' : '<p class="text-[10px] text-on-surface-variant">' + DRV_T.satMissing + '</p>');
+}
+
+function renderRiskChart() {
+    var ctx = document.getElementById('risk-chart');
+    if (!ctx || typeof Chart === 'undefined' || !GRID || !GRID.available) return;
+    var hist = GRID.history || [];
+    var fut = (GRID.leads || []).filter(function (r) { return r.skilful; });
+    var labels = hist.map(function (x) { return x.month; }).concat(fut.map(function (r) { return String(r.target_month).slice(0, 7); }));
+    var n = hist.length;
+    var pad = function (k) { var a = []; for (var i = 0; i < k; i++) a.push(null); return a; };
+    var last = n ? hist[n - 1].score : null;
+    var observed = hist.map(function (x) { return x.score; }).concat(pad(fut.length));
+    var median = pad(Math.max(0, n - 1)).concat(n ? [last] : []).concat(fut.map(function (r) { return r.score; }));
+    var dry = pad(Math.max(0, n - 1)).concat(n ? [last] : []).concat(fut.map(function (r) { return r.score_dry; }));
+    var wet = pad(Math.max(0, n - 1)).concat(n ? [last] : []).concat(fut.map(function (r) { return r.score_wet; }));
+    new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [
+                { label: GRID_T.range, data: wet, borderWidth: 0, pointRadius: 0, fill: false, spanGaps: false },
+                { label: GRID_T.range, data: dry, borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(249,115,22,0.15)', fill: '-1', spanGaps: false },
+                { label: GRID_T.obsLine, data: observed, borderColor: '#1B4332', backgroundColor: '#1B4332', borderWidth: 2, pointRadius: 3, tension: 0.3, fill: false },
+                { label: GRID_T.fcLine, data: median, borderColor: '#f97316', backgroundColor: '#f97316', borderDash: [5, 4], borderWidth: 2, pointRadius: 3, tension: 0.3, fill: false }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false }, tooltip: { filter: function (item) { return item.datasetIndex >= 2; } } },
+            scales: {
+                y: { min: 0, max: 100, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 10, family: 'JetBrains Mono' } } },
+                x: { grid: { display: false }, ticks: { font: { size: 9, family: 'JetBrains Mono' }, maxRotation: 45 } }
+            }
+        }
+    });
+}
+
+// ── Cards from the server-rendered page data ─────────────────────
+function setMetric(id, val, suffix) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = val !== null && val !== undefined ? val + (suffix || '') : '—';
+}
+function fillPageMetrics() {
+    var d = null;
+    try { var el = document.getElementById('initial-data'); if (el) d = JSON.parse(el.textContent); } catch (e) {}
+    if (!d) return;
+    var num = function (v, digits) { return v !== null && v !== undefined ? Number(v).toFixed(digits) : null; };
+    setMetric('metric-soil-moisture', num(d.soil_moisture_pct, 1), '%');
+    setMetric('metric-rainfall', num(d.rainfall_mm, 1), ' mm');
+    setMetric('metric-ndvi', num(d.ndvi, 3));
+    setMetric('metric-etc', num(d.etc_mm, 1), ' mm');
+    setMetric('metric-soil-water', num(d.soil_water_pct, 0), '%');
+    setMetric('metric-crop-stress', d.stress_pct !== null && d.stress_pct !== undefined ? Math.round(d.stress_pct * 100) : null, '%');
+}
+
+// ── Main update function (region / year data: metrics, stations) ──
 function updateDashboard(data) {
     if (!data || !data.prediction) return;
     const p = data.prediction;
-    const rs = p.risk_scores || {};
     const cur = p.current || {};
-    const fc = p.forecasts || {};
     const dr = p.drivers || {};
 
-    // Risk cards
-    const renderRisk = function(id, score, descEl) {
-        const el = document.getElementById(id);
-        if (el) el.textContent = score !== null && score !== undefined ? score : '—';
-        if (descEl) descEl.textContent = recommendationFor(score);
-    };
-    const badge = function(id, score) {
-        const el = document.getElementById(id);
-        if (el) {
-            const info = riskLabel(score);
-            el.textContent = info.text;
-            el.className = 'px-2 py-0.5 font-label text-[10px] font-bold uppercase rounded border ' + info.cls;
-        }
-    };
-    badge('risk-today-badge', rs.today);
-    badge('risk-7day-badge', rs.day_7);
-    badge('risk-30day-badge', rs.day_30);
-    renderRisk('risk-today-score', rs.today, document.getElementById('risk-today-desc'));
-    renderRisk('risk-7day-score', rs.day_7, document.getElementById('risk-7day-desc'));
-    renderRisk('risk-30day-score', rs.day_30, document.getElementById('risk-30day-desc'));
-
-    // Risk Overview gauge — measured SPEI-3, stale-aware; pointer follows the score
-    const gauge = p.drought_risk;
-    if (gauge) {
-        const needle = document.getElementById('risk-needle');
-        const needleLine = document.getElementById('risk-needle-line');
-        const hasScore = gauge.score !== null && gauge.score !== undefined;
-        if (needle) {
-            const deg = hasScore ? (-90 + (Number(gauge.score) / 100) * 180) : 0;
-            needle.style.transform = 'rotate(' + deg + 'deg)';
-        }
-        const marker = document.getElementById('risk-scale-marker');
-        if (marker) {
-            marker.classList.toggle('hidden', !hasScore);
-            if (hasScore) marker.style.left = Math.max(0, Math.min(100, Number(gauge.score))) + '%';
-        }
-        if (needleLine) {
-            needleLine.setAttribute('stroke', gauge.band === 'unknown' ? '#6b7280' : '#151c27');
-        }
-        const levelEl = document.getElementById('risk-overview-level');
-        if (levelEl) {
-            levelEl.textContent = gauge.level || 'Unknown';
-            levelEl.className = 'mt-1 text-lg font-bold font-headline leading-tight ' + (
-                gauge.band === 'high' ? 'text-error' :
-                gauge.band === 'moderate' ? 'text-orange-500' :
-                gauge.band === 'low' ? 'text-green-500' : 'text-on-surface-variant');
-        }
-        const statusEl = document.getElementById('risk-overview-status');
-        const statusDot = document.getElementById('risk-overview-status-dot');
-        const statusLabel = document.getElementById('risk-overview-status-label');
-        if (statusEl) {
-            statusEl.className = 'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ' + (
-                gauge.stale
-                    ? 'border-orange-500/30 bg-orange-500/10 text-orange-600'
-                    : 'border-green-500/30 bg-green-500/10 text-green-700');
-        }
-        if (statusDot) {
-            statusDot.className = 'h-1.5 w-1.5 rounded-full ' + (gauge.stale ? 'bg-orange-500' : 'bg-green-500');
-        }
-        if (statusLabel) {
-            statusLabel.textContent = gauge.stale
-                ? (statusEl && statusEl.dataset.staleLabel) || 'Stale'
-                : (statusEl && statusEl.dataset.currentLabel) || 'Current';
-        }
-        const scoreWrap = document.getElementById('risk-overview-score-wrap');
-        const scoreEl = document.getElementById('risk-overview-score');
-        const scoreValueEl = document.getElementById('risk-overview-score-value');
-        if (scoreWrap) scoreWrap.classList.toggle('hidden', !hasScore);
-        if (scoreValueEl) scoreValueEl.textContent = hasScore ? gauge.score : '—';
-        if (scoreEl) {
-            scoreEl.className = 'text-[11px] font-label font-bold px-2 py-0.5 rounded-full ' + (
-                gauge.band === 'high' ? 'bg-error/10 text-error' :
-                gauge.band === 'moderate' ? 'bg-orange-500/10 text-orange-500' :
-                gauge.band === 'low' ? 'bg-green-500/10 text-green-600' : 'bg-surface-container-high text-on-surface-variant');
-        }
-        const speiWrap = document.getElementById('risk-overview-spei');
-        const speiValueEl = document.getElementById('risk-overview-spei-value');
-        const speiDateEl = document.getElementById('risk-overview-spei-date');
-        const hasSpei = gauge.spei !== null && gauge.spei !== undefined;
-        if (speiWrap) speiWrap.classList.toggle('hidden', !hasSpei);
-        if (speiValueEl) speiValueEl.textContent = hasSpei ? gauge.spei : '—';
-        if (speiDateEl) speiDateEl.textContent = gauge.measured_on ? ' · ' + gauge.measured_on : '';
-        const sourceEl = document.getElementById('risk-overview-source');
-        if (sourceEl) sourceEl.textContent = gauge.source_label || '—';
-        const regionMeta = document.getElementById('risk-overview-region');
-        if (regionMeta && p.region) regionMeta.textContent = p.region;
-        const readingMeta = document.getElementById('risk-overview-reading');
-        if (readingMeta) readingMeta.textContent = gauge.measured_on || '—';
-        const ageMeta = document.getElementById('risk-overview-age');
-        if (ageMeta) {
-            const days = gauge.days_old;
-            ageMeta.textContent = (days === null || days === undefined)
-                ? '—'
-                : Math.max(1, Math.round(days / 30.44)) + ' mo';
-        }
-        const warnEl = document.getElementById('risk-overview-warning');
-        if (warnEl) warnEl.classList.toggle('hidden', !gauge.stale);
-        const recEl = document.getElementById('risk-overview-recommendation');
-        if (recEl) recEl.textContent = gauge.recommendation || '';
-    }
-
-    // Metrics
-    const setMetric = function(id, val, suffix) {
-        const el = document.getElementById(id);
-        if (el) el.textContent = val !== null && val !== undefined ? val + (suffix || '') : '—';
-    };
+    // Soil moisture: the newest soil-probe reading (other cards: fillPageMetrics).
     var safeSoilMoisture = cur.soil_moisture_pct !== undefined ? Number(cur.soil_moisture_pct) : null;
-    setMetric('metric-soil-moisture', safeSoilMoisture !== null ? safeSoilMoisture.toFixed(1) : null, '%');
-    var safeSoilWater = cur.soil_water_percent_of_capacity !== undefined ? Number(cur.soil_water_percent_of_capacity) : null;
-    setMetric('metric-soil-water', safeSoilWater !== null ? safeSoilWater.toFixed(0) : null, '%');
-    document.getElementById('metric-crop-stress').textContent = '—';
+    if (safeSoilMoisture !== null) setMetric('metric-soil-moisture', safeSoilMoisture.toFixed(1), '%');
 
-    // Use initial data (from server-rendered JSON) for metrics not in prediction API
-    var initData = null;
-    try { var el = document.getElementById('initial-data'); if (el) initData = JSON.parse(el.textContent); } catch(e) {}
-    if (initData) {
-        setMetric('metric-rainfall', initData.rainfall_mm != null ? Number(initData.rainfall_mm).toFixed(1) : null, 'mm');
-        setMetric('metric-ndvi', initData.ndvi != null ? Number(initData.ndvi).toFixed(3) : null);
-        setMetric('metric-etc', initData.etc_mm != null ? Number(initData.etc_mm).toFixed(1) : null);
-        if (initData.stress_pct !== null) {
-            var sp = Math.round(initData.stress_pct * 100);
-            document.getElementById('metric-crop-stress').textContent = sp + '%';
-        }
-    }
+    // Station readings newer than the forecast (anomalies only, not scored)
+    renderStationSignals(dr.breakdown);
 
-    // What's driving risk? (risk_breakdown: the score's SPI-3 + the signals to watch)
-    renderDrivers(dr.breakdown, rs.today);
-
-    // Forecast table (confidence/status comes from the trained model's validation)
-    const warn = p.warning || {};
-    const wc = function(h) { return h ? h.confidence_pct : null; };
-    const ws = function(h) { return h ? h.status : null; };
-    const forecasts = [
-        { days: 'Today', score: rs.today, conf: wc(warn.today), status: ws(warn.today) },
-        { days: '+7 Days', score: rs.day_7, conf: wc(warn.day_7), status: ws(warn.day_7) },
-        { days: '+14 Days', score: rs.day_7 !== undefined && rs.today !== undefined ? Math.min(100, Math.round((rs.today + rs.day_7) / 2 + 8)) : null, conf: null, status: null },
-        { days: '+30 Days', score: rs.day_30, conf: wc(warn.day_30), status: ws(warn.day_30) },
-    ];
-    const tbody = document.getElementById('forecast-table-body');
-    if (tbody) {
-        const rows = tbody.querySelectorAll('tr');
-        rows.forEach(function(row, i) {
-            if (i >= forecasts.length) return;
-            const f = forecasts[i];
-            const badgeEl = row.querySelector('.forecast-badge');
-            const predEl = row.querySelector('.forecast-pred');
-            const actionEl = row.querySelector('.forecast-action');
-            const confEl = row.querySelector('.forecast-conf');
-            if (badgeEl) badgeEl.outerHTML = riskBadgeHTML(f.score);
-            if (predEl) predEl.textContent = predictionText(f.score);
-            if (actionEl) actionEl.textContent = recommendationFor(f.score);
-            if (confEl) {
-                confEl.textContent = f.status === 'trend_only'
-                    ? 'trend only'
-                    : (f.conf !== null && f.conf !== undefined ? f.conf + '%' : confidenceFor(i * 7));
-            }
-        });
-    }
-
-    // Insight text: both cards use the same sentence, built from the breakdown
-    var insightMsg = driverInsight(dr.breakdown, rs.today);
-    const insightEl = document.getElementById('insight-text');
-    if (insightEl) {
-        insightEl.textContent = insightMsg + (p.llm_explanation ? ' ' + p.llm_explanation.substring(0, 200) : '');
-    }
-    const driverInsightEl = document.getElementById('driver-insight-text');
-    if (driverInsightEl) driverInsightEl.textContent = insightMsg;
-    // Forecast text
-    const forecastEl = document.getElementById('forecast-text');
-    if (forecastEl) {
-        forecastEl.textContent = (rs.day_7 !== undefined && rs.day_7 !== null)
-            ? 'Risk expected to reach ' + rs.day_7 + ' by next week'
-            : 'Forecast pending';
-    }
-
-    // Trend text
-    const trendEl = document.getElementById('trend-text');
-    if (trendEl) {
-        const delta = (rs.day_7 !== undefined && rs.today !== undefined) ? (rs.day_7 - rs.today) : 0;
-        const dir = delta > 0 ? 'Increasing' : delta < 0 ? 'Decreasing' : 'Stable';
-        trendEl.textContent = dir + ' risk (' + (delta >= 0 ? '+' : '') + delta + ' points in 7 days)';
-    }
-
-    // Heatmap (originating from station coordinates)
+    // Heatmap stations: each takes the risk of its grid cell (server side)
     if (p.stations && p.stations.length) {
         window._stationsData = p.stations;
     }
-    buildHeatmap(rs.today, window._stationsData);
+    buildHeatmap(null, window._stationsData);
 
-    // Log source
     console.log('Prediction source:', data.source, data.prediction_id || '');
 }
 
@@ -1521,23 +1511,18 @@ function fetchPrediction(regionId, yearId, refresh) {
     if (refresh) params.set('refresh', '1');
     const url = '/api/drought-prediction/?' + params.toString();
 
-    // Show loading
-    document.getElementById('risk-today-score').textContent = '…';
-    document.getElementById('risk-today-badge').textContent = 'Loading';
-    document.getElementById('risk-today-desc').textContent = 'Running prediction…';
-
+    var sig = document.getElementById('drv-signals');
+    var fail = function (msg) { if (sig) sig.innerHTML = '<p class="text-[10px] text-on-surface-variant">' + escHtml(msg) + '</p>'; };
     fetch(url)
         .then(r => r.json())
         .then(data => {
             if (data.success) {
                 updateDashboard(data);
             } else {
-                document.getElementById('risk-today-desc').textContent = 'Error: ' + (data.error || 'Unknown');
+                fail('Error: ' + (data.error || 'Unknown'));
             }
         })
-        .catch(err => {
-            document.getElementById('risk-today-desc').textContent = 'Network error: ' + err.message;
-        });
+        .catch(err => { fail('Network error: ' + err.message); });
 }
 
 // ── Initial load ─────────────────────────────────────────────────
@@ -1548,7 +1533,12 @@ document.addEventListener('DOMContentLoaded', function () {
     var defaultYearId = {{ default_year_id }};
     window._stationsData = {{ stations_json|safe }};
 
-    // Default fetch
+    // Drought risk: one forecast, rendered once (it does not depend on the selectors)
+    renderGridRisk();
+    try { renderRiskChart(); } catch (e) { console.warn('Risk chart:', e); }
+
+    fillPageMetrics();
+    // Region / year data (metrics, station readings)
     fetchPrediction(defaultRegionId, defaultYearId, false);
 
     function getRegionId() { return regionMap[(document.getElementById('region-selector')||{}).value] || defaultRegionId; }
@@ -1601,6 +1591,7 @@ document.addEventListener('DOMContentLoaded', function () {
     try {
         var swData = {{ soil_water_bars|safe }};
         var swLabels = {{ soil_water_labels|safe }};
+        var swScale = {{ soil_water_scale|safe }};
         var ctx1 = document.getElementById('swb-chart');
         if (ctx1) {
             new Chart(ctx1, {
@@ -1609,9 +1600,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     labels: swLabels,
                     datasets: [{
                         label: 'Soil Water (mm)',
-                        data: swData.map(function(v) { return v * 100; }),
+                        data: swData.map(function(v) { return v * swScale.factor; }),
                         backgroundColor: swData.map(function(v) {
-                            var pct = v * 100;
+                            var pct = 100 * v * swScale.factor / swScale.max;
                             return pct > 60 ? 'rgba(1,45,29,0.7)' : pct > 30 ? 'rgba(219,163,26,0.7)' : 'rgba(186,26,26,0.7)';
                         }),
                         borderRadius: 3,
@@ -1622,47 +1613,13 @@ document.addEventListener('DOMContentLoaded', function () {
                     maintainAspectRatio: false,
                     plugins: { legend: { display: false } },
                     scales: {
-                        y: { beginAtZero: true, max: 100, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 10, family: 'JetBrains Mono' } } },
+                        y: { beginAtZero: true, max: swScale.max, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 10, family: 'JetBrains Mono' } } },
                         x: { grid: { display: false }, ticks: { font: { size: 9, family: 'JetBrains Mono' }, maxRotation: 45 } }
                     }
                 }
             });
         }
     } catch(e) { console.warn('SWB chart:', e); }
-
-    try {
-        var riskLabels = {{ trend_labels|safe }};
-        var riskPts = {{ risk_pts_json|safe }};
-        var ctx2 = document.getElementById('risk-chart');
-        if (ctx2 && riskPts.length) {
-            new Chart(ctx2, {
-                type: 'line',
-                data: {
-                    labels: riskLabels,
-                    datasets: [{
-                        label: 'Drought Risk',
-                        data: riskPts,
-                        borderColor: '#1B4332',
-                        backgroundColor: 'rgba(27,67,50,0.06)',
-                        borderWidth: 2,
-                        fill: true,
-                        tension: 0.3,
-                        pointBackgroundColor: '#1B4332',
-                        pointRadius: 3,
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { display: false } },
-                    scales: {
-                        y: { min: 0, max: 100, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 10, family: 'JetBrains Mono' } } },
-                        x: { grid: { display: false }, ticks: { font: { size: 9, family: 'JetBrains Mono' } } }
-                    }
-                }
-            });
-        }
-    } catch(e) { console.warn('Risk chart:', e); }
 
     // Language switcher — set django_language cookie and reload
     var langSel = document.getElementById('lang-switcher');

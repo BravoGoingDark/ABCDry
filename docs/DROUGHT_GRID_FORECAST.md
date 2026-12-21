@@ -246,3 +246,21 @@ are known, because they are largely already contained in them.
 * The command needs Earth Engine credentials (`GEE_CREDENTIALS_FILE`), as for `backfill_climate_monthly`.
 * New static files (`drought_grid_map.js`, `drought_grid.css`) need `collectstatic` wherever
   `DEBUG=False` (manifest storage).
+
+## Provisional rain for the newest months
+
+CHIRPS is published about 6 weeks after month end, ERA5-Land about 10 days. For the months in between, the build
+(`build_drought_grid`) uses **ERA5-Land total precipitation scaled to CHIRPS** and flags those rows `provisional`
+(`GridCellClimate.provisional`, `precip_era5_mm`). The scale is one ratio per calendar month, sum(CHIRPS) / sum(ERA5-Land)
+over the final months since 2006, so no tuning is involved.
+
+* Measured on the 29 cells, 2016-2026, month by month (ratio fitted without the tested year): monthly rain r = 0.87
+  (unscaled ERA5-Land 0.78), bias +0.6 mm. Replacing the newest month's CHIRPS rain by this estimate moves the index by
+  SPEI-1 0.33, SPEI-3 0.18, SPEI-6 0.12 on average (90 % of cells within 0.70 / 0.42 / 0.33). IMERG, which reaches
+  yesterday, was no better (SPEI-3 0.22) and gains nothing, because a month is only complete in either product after
+  it ends.
+* Provisional months never train or score the models (verification uses final months only) and the forecast map and
+  analysis insight say so.
+* The weekly task `refresh_drought_grid` (Monday 06:00 UTC) re-runs the build without re-verifying: it adds new
+  provisional months and, once CHIRPS covers a month, replaces its provisional rain with the real CHIRPS rain
+  (the monthly task on the 3rd re-verifies everything).

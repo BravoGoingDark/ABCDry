@@ -178,12 +178,6 @@ CELERY_TIMEZONE = 'UTC'
 # Scheduled tasks
 from celery.schedules import crontab  # noqa: E402
 CELERY_BEAT_SCHEDULE = {
-    # Two Ichkeul stations: new ERA5-Land / CHIRPS days, provisional rain replaced (daily 05:30 UTC)
-    'update-station-climate-daily': {
-        'task': 'dashboard.tasks.update_station_climate',
-        'schedule': crontab(hour=5, minute=30),
-        'options': {'expires': 6 * 3600}
-    },
     # SmartFarm soil probe: reports ~once a day; poll every 3 hours
     'sync-smartfarm-probe': {
         'task': 'dashboard.tasks.sync_smartfarm_probe',
@@ -194,17 +188,13 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'dashboard.tasks.refresh_materialized_views',
         'schedule': 3600.0,  # Every hour
     },
-    'generate-daily-risk-assessments': {
-        'task': 'dashboard.tasks.generate_daily_risk_assessments',
-        'schedule': 86400.0,  # Daily at midnight
+    'refresh-drought-grid-weekly': {
+        'task': 'dashboard.tasks.refresh_drought_grid',
+        'schedule': crontab(day_of_week=1, hour=6, minute=0),
     },
-    'pull-satellite-and-retrain': {
-        'task': 'dashboard.tasks.pull_satellite_and_retrain',
-        'schedule': 86400.0,  # Daily at midnight
-    },
-    'validate-spi-forecast': {
-        'task': 'dashboard.tasks.validate_spi_forecast',
-        'schedule': 604800.0,  # Weekly (keeps warning confidence fresh)
+    'monthly-spei-forecast': {
+        'task': 'dashboard.tasks.monthly_spei_forecast',
+        'schedule': crontab(day_of_month=3, hour=4, minute=0),
     },
 }
 

@@ -180,7 +180,7 @@ class _BoundaryScreenState extends State<BoundaryScreen> {
             maxNativeZoom: 19,
             maxZoom: 20,
           ),
-        if (_basin != null) ..._basinLayers(_basin!),
+        if (_basin != null) ...basinLayers(_basin!, satellite: _satellite),
         if (_corners.length >= 3)
           PolygonLayer(polygons: [
             Polygon(
@@ -226,26 +226,6 @@ class _BoundaryScreenState extends State<BoundaryScreen> {
         if (widget.showTiles) const SimpleAttributionWidget(source: Text('Esri, Maxar, Earthstar Geographics')),
       ],
     );
-  }
-
-  /// The website's basin style: thin section lines, and the catchment edge as
-  /// a light line on a dark halo (on the street map, dark lines instead).
-  List<Widget> _basinLayers(Basin b) {
-    final light = _satellite;
-    return [
-      PolylineLayer(polylines: [
-        for (final s in b.sections)
-          Polyline(
-            points: s,
-            strokeWidth: 0.8,
-            color: light ? const Color(0x99FFFFFF) : const Color(0x80414844),
-          ),
-      ]),
-      PolylineLayer(polylines: [
-        Polyline(points: b.outline, strokeWidth: 5, color: light ? const Color(0xBF0B1A22) : const Color(0x40FFFFFF)),
-        Polyline(points: b.outline, strokeWidth: 2, color: light ? Colors.white : kPrimary),
-      ]),
-    ];
   }
 
   Widget _panel() {

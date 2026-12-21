@@ -35,7 +35,7 @@
                 "surface-container-highest": "#cbd5e1",
                 "on-surface": "#151c27",
                 "on-surface-variant": "#414844",
-                "outline": "#717973",
+                "outline": "#646c66",
                 "outline-variant": "#c1c8c2",
                 "error": "#ba1a1a",
               },
@@ -74,7 +74,7 @@
                         <div class="flex items-center gap-2">
                             <span class="material-symbols-outlined text-secondary text-2xl">online_prediction</span>
                             <h1 class="font-headline font-bold text-2xl text-primary">{% trans "Prediction & Climate Forecasting Engine" %}</h1>
-                            <span class="text-xs font-label font-bold px-2 py-0.5 rounded-full bg-secondary/15 text-secondary">XGBoost ML</span>
+                            <span class="text-xs font-label font-bold px-2 py-0.5 rounded-full bg-secondary/15 text-secondary" title="{% trans 'SPEI forecast: replay of past weather (scenario ensemble), with a ridge regression for the drivers' %}">Scenario ensemble + ridge</span>
                         </div>
                         <p class="text-xs text-on-surface-variant mt-2 max-w-3xl leading-relaxed">
                             {% trans "A live 16-day temperature and rainfall forecast from Open-Meteo, alongside multi-horizon SPEI-3 drought risk. Short-range weather comes from a real forecast API; monthly drought outlooks are verified against ground truth as observations arrive." %}
@@ -93,13 +93,6 @@
                 </div>
             </div>
 
-            {% if stale_months %}
-            <div class="bg-amber-500/10 border-l-4 border-amber-500 p-4 rounded-r-lg text-xs text-amber-800 flex items-center gap-2">
-                <span class="material-symbols-outlined text-amber-600 text-lg">warning</span>
-                <span>{% trans "Live data feed is" %} {{ stale_months }} {% trans "months behind. The outlook below reflects the latest available observations, not today." %}</span>
-            </div>
-            {% endif %}
-
             <!-- ═══════════════════════════════════════════════════════════════ -->
             <!-- GRIDDED DROUGHT FORECAST MAP (29 ERA5-Land cells, SPEI, ridge)  -->
             <!-- ═══════════════════════════════════════════════════════════════ -->
@@ -116,6 +109,10 @@
                         <p class="text-xs text-on-surface-variant mt-1.5 max-w-3xl leading-relaxed">
                             {% trans "Forecast of the Standardised Precipitation-Evapotranspiration Index (SPEI) for every 0.1° ERA5-Land cell. Only lead times that beat climatology in out-of-sample verification are offered; beyond them the honest forecast is the long-term average." %}
                         </p>
+                        <a href="{% url 'dashboard:analysis' %}" class="inline-flex items-center gap-1 mt-2 text-[11px] font-label font-bold uppercase tracking-wider text-secondary hover:underline">
+                            {% trans "Current conditions: open the CDI map" %}
+                            <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                        </a>
                     </div>
                     <div id="dg-issue" class="shrink-0 text-[11px] font-label text-on-surface-variant lg:text-right leading-relaxed"></div>
                 </div>
@@ -340,187 +337,6 @@
                 </div>
             </div>
 
-            <!-- ═══════════════════════════════════════════════════════════════ -->
-            <!-- SECTION 4: CURRENT OUTLOOK & MULTI-HORIZON DROUGHT RISK (RISK)  -->
-            <!-- ═══════════════════════════════════════════════════════════════ -->
-            <div>
-                <h2 class="font-headline font-bold text-lg text-on-surface mb-4 flex items-center gap-2">
-                    <span class="material-symbols-outlined text-primary text-xl">event_upcoming</span>
-                    {% trans "Regional SPEI-3 Outlook — One Month Ahead (monthly model)" %}
-                </h2>
-                <p class="-mt-2 mb-4 text-xs text-on-surface-variant">
-                    {% trans "A separate monthly model built on each region's own climate records. It is not the map above: the map uses satellite rainfall on a 29-cell grid and a 1981–2010 baseline, so the two can differ." %}
-                </p>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {% for f in forecasts %}
-                    <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-5 shadow-sm hover:border-primary transition-colors flex flex-col justify-between space-y-4{% if f.stale %} opacity-70{% endif %}">
-                        <div>
-                            <div class="flex items-start justify-between">
-                                <h3 class="font-headline font-bold text-base text-primary">{{ f.region.name }}</h3>
-                                {% if f.stale %}
-                                <span class="text-[10px] font-label font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
-                                    {% trans "OUTDATED" %}
-                                </span>
-                                {% elif f.warning_t1 %}
-                                <span class="text-[10px] font-label font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800 border border-red-200">
-                                    {% trans "WARNING" %}
-                                </span>
-                                {% else %}
-                                <span class="text-[10px] font-label font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                    {% trans "NORMAL" %}
-                                </span>
-                                {% endif %}
-                            </div>
-                            <div class="text-xs text-on-surface-variant mt-1">
-                                {% trans "Target" %}: <span class="font-semibold text-on-surface">{{ f.target_month_t1|date:"F Y" }}</span>
-                                &middot; {% trans "data up to" %} <span class="font-semibold text-on-surface">{{ f.feature_month|date:"F Y" }}</span>
-                            </div>
-                            {% if f.stale %}
-                            <div class="mt-2 rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
-                                {% blocktrans with n=f.months_behind %}This target month is {{ n }} months in the past. It is not a current outlook: refresh the monthly climate data and retrain to update it.{% endblocktrans %}
-                            </div>
-                            {% endif %}
-
-                            <div class="flex items-center gap-2 mt-3">
-                                <span class="text-xs font-semibold px-2 py-0.5 rounded {{ f.level_t1_css }}">
-                                    {{ f.level_t1 }}
-                                </span>
-                                <span class="text-xs text-on-surface-variant">
-                                    SPEI-3: <strong class="text-on-surface">{{ f.spei_t1|floatformat:2 }}</strong>
-                                </span>
-                            </div>
-
-                            <div class="mt-4">
-                                <div class="flex justify-between text-xs mb-1">
-                                    <span class="text-on-surface-variant">{% trans "Drought Probability" %}</span>
-                                    <span class="font-bold text-on-surface">{{ f.prob_pct_t1|default:0 }}%</span>
-                                </div>
-                                <div class="w-full bg-surface-container-high rounded-full h-2 overflow-hidden">
-                                    <div class="h-2 rounded-full transition-all {% if f.prob_pct_t1 >= 50 %}bg-red-500{% elif f.prob_pct_t1 >= 25 %}bg-amber-500{% else %}bg-emerald-500{% endif %}" 
-                                         style="width: {{ f.prob_pct_t1|default:0 }}%;"></div>
-                                </div>
-                            </div>
-
-                            {% if f.top_drivers_t1 %}
-                            <div class="mt-4 pt-3 border-t border-outline-variant/50">
-                                <div class="text-[11px] font-label text-on-surface-variant font-semibold uppercase tracking-wider mb-1.5">
-                                    {% trans "Key Predictive Drivers" %}
-                                </div>
-                                <div class="flex flex-wrap gap-1.5">
-                                    {% for d in f.top_drivers_t1 %}
-                                    <span class="text-[11px] px-2 py-0.5 rounded bg-surface-container-low text-on-surface border border-outline-variant/60 font-mono">
-                                        {{ d.name }}: {{ d.value|floatformat:1 }}
-                                    </span>
-                                    {% endfor %}
-                                </div>
-                            </div>
-                            {% endif %}
-                        </div>
-
-                        {% if f.recommendations %}
-                        <div class="pt-3 border-t border-outline-variant/50">
-                            <ul class="text-xs text-on-surface-variant space-y-1">
-                                {% for r in f.recommendations %}
-                                <li class="flex items-start gap-1.5">
-                                    <span class="material-symbols-outlined text-sm text-secondary shrink-0 mt-0.5">chevron_right</span>
-                                    <span>{{ r }}</span>
-                                </li>
-                                {% endfor %}
-                            </ul>
-                        </div>
-                        {% endif %}
-                    </div>
-                    {% empty %}
-                    <div class="col-span-full bg-surface-container-lowest border border-outline-variant rounded-xl p-8 text-center text-on-surface-variant">
-                        {% trans "No forecasts calculated yet. Run the prediction engine or import latest satellite metrics." %}
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <!-- ═══════════════════════════════════════════════════════════════ -->
-            <!-- SECTION 5: LIVE RELIABILITY SCOREBOARD                          -->
-            <!-- ═══════════════════════════════════════════════════════════════ -->
-            <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 shadow-sm space-y-6">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant/50 pb-4">
-                    <div>
-                        <h2 class="font-headline font-bold text-lg text-on-surface flex items-center gap-2">
-                            <span class="material-symbols-outlined text-primary text-xl">verified</span>
-                            {% trans "Live Reliability Scoreboard & Verifications" %}
-                        </h2>
-                        <p class="text-xs text-on-surface-variant mt-0.5">
-                            {% trans "Every monthly prediction is tracked and scored against ground reality as observations arrive." %}
-                        </p>
-                    </div>
-                    {% if stats.total %}
-                    <div class="flex items-center gap-4 text-xs">
-                        <div class="text-center">
-                            <span class="text-xs text-on-surface-variant block">{% trans "Recall (Droughts Caught)" %}</span>
-                            <span class="font-headline font-bold text-base {% if stats.recall_pct >= 70 %}text-emerald-700{% else %}text-amber-700{% endif %}">
-                                {{ stats.recall_pct|default:"—" }}%
-                            </span>
-                        </div>
-                        <div class="h-8 w-px bg-outline-variant/60"></div>
-                        <div class="text-center">
-                            <span class="text-xs text-on-surface-variant block">{% trans "Exact Category Match" %}</span>
-                            <span class="font-headline font-bold text-base text-primary">
-                                {{ stats.exact_pct|default:"—" }}%
-                            </span>
-                        </div>
-                    </div>
-                    {% endif %}
-                </div>
-
-                {% if verifications %}
-                <div class="overflow-x-auto">
-                    <table class="w-full text-xs text-left border-collapse">
-                        <thead>
-                            <tr class="bg-surface-container-low text-on-surface-variant font-label uppercase text-[10px] tracking-wider">
-                                <th class="p-3 font-semibold">{% trans "Region" %}</th>
-                                <th class="p-3 font-semibold">{% trans "Target Month" %}</th>
-                                <th class="p-3 font-semibold">{% trans "Predicted SPEI" %}</th>
-                                <th class="p-3 font-semibold">{% trans "Observed SPEI" %}</th>
-                                <th class="p-3 font-semibold">{% trans "Alert Flag" %}</th>
-                                <th class="p-3 font-semibold">{% trans "Actual Drought" %}</th>
-                                <th class="p-3 font-semibold text-center">{% trans "Verification" %}</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-outline-variant/30">
-                            {% for v in verifications %}
-                            <tr class="hover:bg-surface-container-low/50 transition-colors">
-                                <td class="p-3 font-semibold text-on-surface">{{ v.region.name }}</td>
-                                <td class="p-3 font-mono text-on-surface-variant">{{ v.target_month|date:"M Y" }}</td>
-                                <td class="p-3 font-mono">{{ v.spei_pred|floatformat:2 }}</td>
-                                <td class="p-3 font-mono">{{ v.spei_actual|floatformat:2 }}</td>
-                                <td class="p-3">
-                                    {% if v.flag_predicted %}
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800">WARNED</span>
-                                    {% else %}
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">CLEAR</span>
-                                    {% endif %}
-                                </td>
-                                <td class="p-3">
-                                    {% if v.drought_actual %}
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">YES</span>
-                                    {% else %}
-                                    <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">NO</span>
-                                    {% endif %}
-                                </td>
-                                <td class="p-3 text-center">
-                                    {% if v.flag_correct %}
-                                    <span class="material-symbols-outlined text-emerald-700 text-base" title="{% trans 'Correct warning flag' %}">check_circle</span>
-                                    {% else %}
-                                    <span class="material-symbols-outlined text-red-600 text-base" title="{% trans 'Missed or false alarm' %}">cancel</span>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% endif %}
-            </div>
 
         </div>
     {% include 'dashboard/_partners.html' %}

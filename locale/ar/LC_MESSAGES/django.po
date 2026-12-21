@@ -2940,17 +2940,17 @@ msgstr "أجف / أحر"
 msgid "Insight"
 msgstr "خلاصة"
 
-msgid "Rainfall, last 90 days"
-msgstr "الأمطار، آخر 90 يومًا"
+msgid "Rainfall, last 3 months"
+msgstr "الأمطار، آخر 3 أشهر"
 
-msgid "Rainfall, last 30 days"
-msgstr "الأمطار، آخر 30 يومًا"
+msgid "Rainfall, last month"
+msgstr "الأمطار، الشهر الماضي"
 
-msgid "Temperature, last 30 days"
-msgstr "الحرارة، آخر 30 يومًا"
+msgid "Temperature, last month"
+msgstr "الحرارة، الشهر الماضي"
 
-msgid "Evaporative demand (ET0), 30 days"
-msgstr "الطلب التبخيري (ET0)، 30 يومًا"
+msgid "Evaporative demand (ET0), last month"
+msgstr "الطلب التبخيري (ET0)، الشهر الماضي"
 
 msgid "Soil moisture, 0–28 cm"
 msgstr "رطوبة التربة، 0–28 سم"
@@ -3942,6 +3942,56 @@ msgstr "المس يومًا سابقًا لتسجيل سقية نسيتها."
 
 msgid "Could not load. Check your connection."
 msgstr "تعذّر التحميل. تحقّق من الاتصال."
+
+msgid "Drought now"
+msgstr "الجفاف الآن"
+
+msgid "Rain is not short."
+msgstr "المطر ليس ناقصًا."
+
+msgid "Rain is short."
+msgstr "المطر ناقص."
+
+msgid "Rain is short and the soil is dry."
+msgstr "المطر ناقص والتربة جافة."
+
+msgid "Rain is short and plants are stressed."
+msgstr "المطر ناقص والنباتات تعاني من الإجهاد."
+
+msgid "Soil moisture"
+msgstr "رطوبة التربة"
+
+msgid "Vegetation"
+msgstr "الغطاء النباتي"
+
+msgid "The drought map is not available right now. Try again later."
+msgstr "خريطة الجفاف غير متاحة حاليًا. حاول مرة أخرى لاحقًا."
+
+msgid ""
+"The latest month uses a provisional rain estimate (ERA5-Land) until CHIRPS "
+"is published."
+msgstr ""
+"يعتمد الشهر الأخير على تقدير مؤقت للمطر (ERA5-Land) إلى حين نشر بيانات "
+"CHIRPS."
+
+msgid "Combined Drought Indicator"
+msgstr "مؤشر الجفاف المركّب"
+
+msgid "rain, soil moisture and vegetation"
+msgstr "المطر ورطوبة التربة والغطاء النباتي"
+
+msgid "Current conditions: open the CDI map"
+msgstr "الظروف الحالية: افتح خريطة CDI"
+
+msgid ""
+"SPEI forecast: replay of past weather (scenario ensemble), with a ridge "
+"regression for the drivers"
+msgstr ""
+"توقع SPEI: إعادة تشغيل الطقس السابق (مجموعة سيناريوهات)، مع انحدار ريدج "
+"لتحديد العوامل"
+
+msgid "Tunisia"
+msgstr "تونس"
 
 msgid "Sowing / planting"
 msgstr "الزرع / الغراسة"
@@ -5431,6 +5481,69 @@ msgstr "مصائد فيرومون + طُعم غذائي"
 msgid "About 1 trap per ha for monitoring"
 msgstr "حوالي مصيدة واحدة في الهكتار للمراقبة"
 
+msgid "Soil Moisture (field probe)"
+msgstr "رطوبة التربة (مسبار ميداني)"
+
+msgid ""
+"Soil moisture measured in the field by the soil probe: daily mean of its "
+"depths."
+msgstr "رطوبة التربة المقيسة في الحقل بواسطة المسبار: المتوسط اليومي لأعماقه."
+
+msgid "Recorded observations"
+msgstr "الرصدات المسجلة"
+
+msgid "CHIRPS satellite rain, mean of the 29 basin grid cells, monthly totals"
+msgstr "أمطار CHIRPS الساتلية، متوسط خلايا الحوض الـ29، مجاميع شهرية"
+
+msgid "ERA5-Land reanalysis, mean of the 29 basin grid cells, monthly means"
+msgstr "إعادة تحليل ERA5-Land، متوسط خلايا الحوض الـ29، متوسطات شهرية"
+
+msgid ""
+"FAO-56 Penman-Monteith from ERA5-Land, basin mean, monthly mean of daily "
+"values"
+msgstr ""
+"FAO-56 بنمان-مونتيث من ERA5-Land، متوسط الحوض، المتوسط الشهري للقيم اليومية"
+
+msgid ""
+"FAO-56 reference evapotranspiration from ERA5-Land, basin mean, monthly "
+"totals"
+msgstr "التبخر-النتح المرجعي FAO-56 من ERA5-Land، متوسط الحوض، مجاميع شهرية"
+
+msgid "ERA5-Land soil water (0-28 cm), basin mean, monthly"
+msgstr "ماء التربة ERA5-Land (0-28 سم)، متوسط الحوض، شهري"
+
+msgid ""
+"SPEI of the basin: rain minus reference evapotranspiration, 1981-2010 "
+"reference, monthly"
+msgstr "SPEI للحوض: المطر ناقص التبخر-النتح المرجعي، مرجع 1981-2010، شهري"
+
+msgid "SPI of the basin: CHIRPS rain, gamma fit, 1981-2010 reference, monthly"
+msgstr "SPI للحوض: أمطار CHIRPS، توزيع غاما، مرجع 1981-2010، شهري"
+
+msgid ""
+"(rain - reference evapotranspiration) / reference evapotranspiration, basin,"
+" monthly"
+msgstr "(المطر - التبخر-النتح المرجعي) / التبخر-النتح المرجعي، الحوض، شهري"
+
+msgid "Soil probe in the field, daily mean of its depths"
+msgstr "مسبار التربة في الحقل، المتوسط اليومي لأعماقه"
+
+msgid ""
+"No data for this metric and region: no measurements were recorded and no "
+"satellite or grid record covers it."
+msgstr ""
+"لا توجد بيانات لهذا المؤشر وهذه المنطقة: لم تُسجَّل أي قياسات ولا يغطيه أي "
+"سجل ساتلي أو شبكي."
+
+msgid "Source"
+msgstr "المصدر"
+
+msgid "one value per month"
+msgstr "قيمة واحدة في الشهر"
+
+msgid "one value per day"
+msgstr "قيمة واحدة في اليوم"
+
 msgid "light (sandy)"
 msgstr "خفيفة (رملية)"
 
@@ -5988,6 +6101,9 @@ msgstr "متى تسقي، ماذا تزرع، الآفات، الطقس ومسا
 
 msgid "Wrong username or password."
 msgstr "اسم المستخدم أو كلمة المرور غير صحيحة."
+
+msgid "Too many failed sign-ins. Try again in 15 minutes."
+msgstr "محاولات دخول فاشلة كثيرة. أعد المحاولة بعد 15 دقيقة."
 
 msgid "%%s updated successfully!"
 msgstr "تم تحديث %%s بنجاح!"

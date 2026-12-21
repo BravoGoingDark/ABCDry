@@ -5,29 +5,21 @@ from io import BytesIO
 import logging
 
 from django.core.serializers.json import DjangoJSONEncoder
-from django.http import JsonResponse, HttpResponse
+from django.http import Http404, JsonResponse, HttpResponse
 from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from fpdf import FPDF
 
 from ..models import (
-    CropType,
-    IrrigationMethod,
     ObservationYear,
     Region,
-    DroughtPrediction,
     SoilMetrics,
     ClimateMetrics,
     DroughtIndices,
     AgriculturalMetrics,
     RemoteSensingMetrics,
     HydrologyMetrics,
-)
-from ..prediction_engine.spei_features import (
-    MAX_FORECAST_LAG_MONTHS,
-    drought_probability_band,
-    drought_warning,
 )
 from ..services.weather_forecast import (
     get_region_forecast,
@@ -36,8 +28,6 @@ from ..services.weather_forecast import (
 )
 from .utils import (
     _get_region_stations,
-    _prediction_warning_block,
-    assess_drought_risk,
     METRICS_REGISTRY,
     MODEL_MAP,
 )
@@ -79,8 +69,6 @@ def analysis_results(request):
     latest_hydro = HydrologyMetrics.objects.filter(region=default_region).order_by('-measurement_date').first()
     latest_agri = AgriculturalMetrics.objects.filter(region=default_region).order_by('-measurement_date').first()
 
-    latest_prediction = DroughtPrediction.objects.filter(region=default_region).order_by('-generated_at').select_related('region', 'year').first()
-
     from django.db.models import Sum
 
     rf_30d_agg = ClimateMetrics.objects.filter(
@@ -90,16 +78,25 @@ def analysis_results(request):
 
     rf_display = safe_float(rf_30d_agg) if rf_30d_agg is not None else safe_float(getattr(latest_climate, 'rainfall_mm', None))
     etc_display = safe_float(getattr(latest_climate, 'evapotranspiration_etc_mmday', None)) or safe_float(getattr(latest_climate, 'evapotranspiration_et0_mmday', None))
-    soil_display = safe_float(getattr(latest_soil, 'moisture_content_percent', None)) or safe_float(getattr(latest_prediction, 'soil_moisture_today_pct', None))
-
+    soil_display = safe_float(getattr(latest_soil, 'moisture_content_percent', None))
     stress_val = safe_float(getattr(latest_agri, 'yield_reduction_factor', None))
-    if stress_val is None and latest_prediction and latest_prediction.drivers:
-        veg_stress = latest_prediction.drivers.get('vegetation_stress')
-        if veg_stress is not None:
-            stress_val = float(veg_stress) / 100.0
+
+    # Rainfall, ETc, soil water and crop stress: daily weather + FAO-56
+    # balance at the region's centre (the old metric tables are not filled).
+    from ..services import region_water
+    try:
+        water = region_water.balance(default_region)
+    except Exception:
+        logger.exception('Region water balance failed')
+        water = None
+    if water:
+        rf_display = water['rain_30d_mm']
+        etc_display = water['et0_mm_day']
+        stress_val = water['stress_pct'] / 100.0
 
     initial_data = {
         'soil_moisture_pct': soil_display,
+        'soil_water_pct': water['soil_water_pct'] if water else None,
         'rainfall_mm': rf_display,
         'ndvi': safe_float(getattr(latest_remote, 'ndvi', None)),
         'etc_mm': etc_display,
@@ -118,7 +115,11 @@ def analysis_results(request):
 
     soil_qs = list(SoilMetrics.objects.filter(region=default_region).order_by('-measurement_date')[:6])
     soil_qs.reverse()
-    if soil_qs:
+    if water:
+        # Soil water (mm in 1 m of roots) over the last two weeks.
+        soil_water_bars = [d['soil_water_mm'] for d in water['days']]
+        soil_labels = [date.fromisoformat(d['date']).strftime('%b %d') for d in water['days']]
+    elif soil_qs:
         soil_water_vals = [safe_float(s.moisture_content_percent) or 0 for s in soil_qs]
         fc_soil = SoilMetrics.objects.filter(region=default_region, field_capacity_percent__isnull=False).order_by('-measurement_date').first()
         fc_val = float(fc_soil.field_capacity_percent) if fc_soil and fc_soil.field_capacity_percent else 30.0
@@ -136,69 +137,16 @@ def analysis_results(request):
     while len(soil_labels) < 6:
         soil_labels.append('—')
 
-    risk_today_raw = safe_float(getattr(latest_prediction, 'current_risk_score', None))
-    risk_7_raw = safe_float(getattr(latest_prediction, 'risk_7day', None))
-    risk_30_raw = safe_float(getattr(latest_prediction, 'risk_30day', None))
-    risk_today = risk_today_raw if risk_today_raw is not None else 50
-    risk_7 = risk_7_raw if risk_7_raw is not None else 60
-    risk_30 = risk_30_raw if risk_30_raw is not None else 70
-    risk_pts = [
-        max(0, risk_today - 20), max(0, risk_today - 12), max(0, risk_today - 6),
-        risk_today, min(100, risk_7), min(100, (risk_7 + risk_30) / 2), min(100, risk_30),
-    ]
-
-    def _risk_svg(pts, svg_w=400, svg_h=200, pad_l=29, pad_r=29, pad_t=0, pad_b=0):
-        cw = svg_w - pad_l - pad_r
-        ch = svg_h - pad_t - pad_b
-        n = len(pts)
-        if n == 0:
-            return ""
-        coords = []
-        for i, v in enumerate(pts):
-            x = pad_l + (i / (n - 1)) * cw
-            y = pad_t + ch - (v / 100) * ch
-            coords.append((x, y))
-        d = f"M{coords[0][0]},{coords[0][1]}"
-        for i in range(1, n):
-            px, py = coords[i - 1]
-            cx, cy = (px + coords[i][0]) / 2, py
-            d += f" Q{cx},{cy} {coords[i][0]},{coords[i][1]}"
-        fill = d + f" L{coords[-1][0]},{pad_b + ch} L{coords[0][0]},{pad_b + ch} Z"
-        return d, fill
-
-    trend_line, trend_fill = _risk_svg(risk_pts)
-
-    # Risk Overview: reuse the same measured-SPEI-3 assessment as the dashboard
-    # so a missing or stale reading is always shown as "Unknown", never as safe.
-    default_crop = CropType.objects.order_by('name').first()
-    default_irrigation = IrrigationMethod.objects.order_by('name').first()
-    risk = assess_drought_risk(
-        default_region,
-        default_crop.name if default_crop else '',
-        default_irrigation.name if default_irrigation else '',
-    )
+    # Every drought-risk number on the page (cards, gauge, drivers, trend,
+    # forecast table, station markers) comes from the published grid +
+    # scenario forecast, the same one the Forecast page map shows.
+    from ..services import grid_risk
+    grid = grid_risk.summary()
+    head = grid.get('headline') or {}
     # Needle angle for the semicircle gauge: -90° points fully left (score 0),
     # +90° points fully right (score 100). No score => straight down (0°).
-    if risk.get('score') is not None:
-        risk_needle_deg = round(-90 + (risk['score'] / 100.0) * 180, 1)
-    else:
-        risk_needle_deg = 0
-    risk_age_months = (
-        max(1, round(risk['days_old'] / 30.44))
-        if risk.get('days_old') is not None else None
-    )
-
-    soil_labels = []
-    for s in soil_qs:
-        d = getattr(s, 'measurement_date', None)
-        if d:
-            soil_labels.append(d.strftime('%b %d'))
-        else:
-            soil_labels.append('—')
-    while len(soil_labels) < 6:
-        soil_labels.append('—')
-
-    trend_labels = ['T-21', 'T-14', 'T-7', 'Today', '+7 Days', '+14 Days', '+30 Days']
+    risk_needle_deg = (round(-90 + (head['score'] / 100.0) * 180, 1)
+                       if head.get('score') is not None else 0)
 
     year_choices = [(y.label.split()[0], y.label) for y in ObservationYear.objects.all() if y.label.split()[0].isdigit()]
 
@@ -215,13 +163,11 @@ def analysis_results(request):
         'default_region_name': default_region.name if default_region else 'Bizerte',
         'default_year_id': default_year_id,
         'soil_water_bars': json.dumps(soil_water_bars),
-        'risk_pts_json': json.dumps(risk_pts),
-        'trend_line': trend_line,
-        'trend_fill': trend_fill,
-        'trend_labels': trend_labels,
-        'risk': risk,
+        # Bars in mm out of the root zone's capacity, or (old tables) shares of 1.
+        'soil_water_scale': json.dumps({'max': water['taw_mm'], 'factor': 1} if water else {'max': 100, 'factor': 100}),
+        'grid': grid,
+        'grid_json': json.dumps(grid, cls=DjangoJSONEncoder),
         'risk_needle_deg': risk_needle_deg,
-        'risk_age_months': risk_age_months,
         'soil_water_labels': soil_labels,
         'stations': stations_data,
         'stations_json': json.dumps(stations_data, cls=DjangoJSONEncoder),
@@ -243,13 +189,9 @@ def analysis_export_csv(request):
     except (Region.DoesNotExist, ObservationYear.DoesNotExist):
         return HttpResponse('Invalid region or year', status=404)
 
-    try:
-        from ..prediction_engine.pipeline import DroughtPredictionPipeline
-        pipeline = DroughtPredictionPipeline()
-        result = pipeline.predict_for_region(region, year, use_llm=False)
-        pred = pipeline.save_prediction(region, year, result)
-    except Exception:
-        pred = DroughtPrediction.objects.filter(region=region, year=year).order_by('-generated_at').first()
+    # Same drought risk as the analysis and Forecast pages: the grid forecast.
+    from ..services import grid_risk
+    grid = grid_risk.summary()
 
     latest_soil = SoilMetrics.objects.filter(region=region, year=year).order_by('-measurement_date').first()
     latest_climate = ClimateMetrics.objects.filter(region=region, year=year).order_by('-measurement_date').first()
@@ -259,23 +201,7 @@ def analysis_export_csv(request):
     latest_di = DroughtIndices.objects.filter(region=region, year=year).order_by('-measurement_date').first()
 
     today_str = date.today().isoformat()
-    risk_today = float(str(pred.current_risk_score)) if pred and pred.current_risk_score is not None else None
-    risk_7 = float(str(pred.risk_7day)) if pred and pred.risk_7day is not None else None
-    risk_30 = float(str(pred.risk_30day)) if pred and pred.risk_30day is not None else None
-
-    def _risk_label(s):
-        if s is None:
-            return 'N/A'
-        if s < 25:
-            return 'Safe'
-        if s < 50:
-            return 'Watch'
-        if s < 75:
-            return 'Severe'
-        return 'Extreme'
-
-    drivers = pred.drivers if pred and pred.drivers else {}
-    explanation = pred.explanation if pred and pred.explanation else ''
+    explanation = grid.get('insight') or grid.get('message') or ''
 
     def _fmt(val):
         if val is None:
@@ -310,14 +236,27 @@ def analysis_export_csv(request):
     pdf.ln(10)
 
     pdf.set_font('Helvetica', '', 10)
+    def _risk_row(r):
+        if not r or r.get('score') is None:
+            return 'N/A'
+        extra = f", drought chance {round(100 * r['p_drought'])}%" if r.get('p_drought') is not None else ''
+        skill = '' if r.get('skilful', True) else ' - no verified skill, climate range only'
+        return f"{r['level']} ({r['score']}/100), SPEI {r['spei']:+.2f}{extra}{skill}"
+
     summary_rows = [
         ('Region', region.name),
         ('Year', year.label),
         ('Export Date', today_str),
-        ('Overall Risk', f'{_risk_label(risk_today)} ({_fmt(risk_today)}/100)'),
-        ('7-Day Forecast', f'{_risk_label(risk_7)} ({_fmt(risk_7)}/100)'),
-        ('30-Day Forecast', f'{_risk_label(risk_30)} ({_fmt(risk_30)}/100)'),
     ]
+    if grid.get('available'):
+        summary_rows.append(('Drought index', f"{grid['scale_label']}, Ichkeul basin "
+                                              f"({grid['n_cells']} cells), data to {grid['issue_month'][:7]}"))
+        if grid.get('observed'):
+            summary_rows.append((f"Observed {grid['observed']['month']}", _risk_row(grid['observed'])))
+        for r in grid['leads'][:3]:
+            summary_rows.append((f"Forecast {r['target_month'][:7]}", _risk_row(r)))
+    else:
+        summary_rows.append(('Drought risk', grid.get('message') or 'N/A'))
     for label, value in summary_rows:
         pdf.set_font('Helvetica', 'B', 10)
         pdf.cell(50, 7, label, border=0)
@@ -332,33 +271,34 @@ def analysis_export_csv(request):
     pdf.cell(w, 8, '2. Key Drought Drivers', border=0, fill=True)
     pdf.ln(10)
 
-    from ..services.risk_breakdown import signal_rows
-    breakdown = drivers.get('breakdown') if isinstance(drivers, dict) else None
-    rows = signal_rows(breakdown) if breakdown else []
+    rows = grid.get('drivers') or []
     pdf.set_font('Helvetica', '', 9)
-    if breakdown and breakdown.get('spi3') is not None:
+    if rows:
+        head = grid['headline']
         pdf.multi_cell(w, 5, _pdf_str(
-            f"The risk score is set by rainfall only: SPI-3 = {breakdown['spi3']:+.2f} "
-            f"(90-day rain vs the same window in up to 30 earlier years). The other "
-            f"signals are not in the score; they are shown as anomalies to watch."))
+            f"What moves the {grid['scale_label']} forecast for {head['target_month'][:7]}, in SPEI units "
+            f"(negative = drier), area-weighted over the basin. From the companion linear model, whose own "
+            f"estimate is {head['ridge_spei']:+.2f}." if head.get('ridge_spei') is not None else
+            f"What moves the {grid['scale_label']} forecast for {head['target_month'][:7]}, in SPEI units "
+            f"(negative = drier), area-weighted over the basin."))
         pdf.ln(2)
     pdf.set_font('Helvetica', 'B', 9)
     pdf.set_fill_color(200, 215, 240)
-    col_w = [w * 0.34, w * 0.40, w * 0.26]
-    for i, h in enumerate(['Signal', 'Now vs normal', 'Effect']):
+    col_w = [w * 0.62, w * 0.18, w * 0.20]
+    for i, h in enumerate(['Driver', 'Effect (SPEI)', 'Direction']):
         pdf.cell(col_w[i], 7, h, border=1, fill=True, align='C')
     pdf.ln()
     pdf.set_font('Helvetica', '', 9)
     if not rows:
-        pdf.cell(w, 6, '  No breakdown available for this prediction.', border=1)
+        pdf.cell(w, 6, '  No driver attribution available for this forecast.', border=1)
         pdf.ln()
-    for i, (label, now, effect) in enumerate(rows):
+    for i, d in enumerate(rows):
         fill = (i % 2 == 0)
         if fill:
             pdf.set_fill_color(245, 248, 252)
-        pdf.cell(col_w[0], 6, _pdf_str(f'  {label}'), border=1, fill=fill)
-        pdf.cell(col_w[1], 6, _pdf_str(now), border=1, fill=fill, align='C')
-        pdf.cell(col_w[2], 6, _pdf_str(effect), border=1, fill=fill, align='C')
+        pdf.cell(col_w[0], 6, _pdf_str(f"  {d['label']}"), border=1, fill=fill)
+        pdf.cell(col_w[1], 6, f"{d['effect']:+.2f}", border=1, fill=fill, align='C')
+        pdf.cell(col_w[2], 6, 'drier' if d['effect'] < 0 else 'wetter', border=1, fill=fill, align='C')
         pdf.ln()
 
     pdf.ln(6)
@@ -456,6 +396,8 @@ def calculations_view(request):
 
     rid = request.GET.get('region_id')
     if rid:
+        if not rid.isdigit():   # 'abc' reached the pk lookup and raised (HTTP 500)
+            raise Http404('Unknown region')
         region = get_object_or_404(Region, pk=rid)
     else:
         # default to the region with the most climate records, so the page opens with data
@@ -464,6 +406,10 @@ def calculations_view(request):
         region = (Region.objects.filter(pk=busiest['region']).first() if busiest else None) \
             or Region.objects.order_by('name').first()
     snap_date = request.GET.get('snap_date') or ''
+    try:
+        snap_date = date.fromisoformat(snap_date[:10]).isoformat() if snap_date else ''
+    except ValueError:      # not a date (DAST: any text here was an HTTP 500)
+        snap_date = ''
 
     sections, missing = build_sections(region, snap_date or None) if region else ([], [])
 
@@ -567,228 +513,62 @@ def calculations_data(request):
 
 
 def drought_prediction_api(request):
-    """Return the latest drought prediction or generate a fresh one on demand."""
+    """Drought risk for the analysis page, from the published grid forecast.
+
+    The risk, its range and its drivers come from the scenario ensemble and the
+    companion ridge model (services/grid_risk). Alongside it: the newest soil
+    probe reading (a measurement, when a probe exists) and the anomaly signals
+    of services/risk_breakdown. Nothing here is a model score of its own.
+    """
     region_id = request.GET.get('region_id')
     year_id = request.GET.get('year_id')
-    refresh = request.GET.get('refresh', '0').lower() in {'1', 'true', 'yes', 'on'}
-    use_llm = request.GET.get('use_llm', '0').lower() in {'1', 'true', 'yes', 'on'}
 
-    region = None
-    year = None
     if region_id:
         region = get_object_or_404(Region, pk=region_id)
     else:
-        region = Region.objects.filter(name="Bizerte").first() or Region.objects.order_by('name').first()
+        region = Region.objects.filter(name='Ichkeul').first() or Region.objects.order_by('name').first()
     if year_id:
         year = get_object_or_404(ObservationYear, pk=year_id)
     else:
         year = (ObservationYear.objects.filter(label=str(timezone.localdate().year)).first()
                 or ObservationYear.objects.order_by('-label').first())
+    if region is None:
+        return JsonResponse({'success': False, 'error': 'No region.'}, status=400)
 
-    if region is None or year is None:
-        return JsonResponse({'success': False, 'error': 'Region and year are required.'}, status=400)
-
-    latest_prediction = DroughtPrediction.objects.filter(region=region, year=year).order_by('-generated_at').first()
-    if latest_prediction is None:
-        latest_prediction = DroughtPrediction.objects.filter(region=region).order_by('-generated_at').first()
-    _fc_soil = SoilMetrics.objects.filter(region=region, field_capacity_percent__isnull=False).order_by('-measurement_date').first()
-    _fc = float(_fc_soil.field_capacity_percent) if _fc_soil and _fc_soil.field_capacity_percent else 30.0
-    stations_data = _get_region_stations(region, year)
-    # Risk Overview shown next to the map: same measured-SPEI-3 assessment the
-    # analysis page is rendered with, returned here so the gauge/pointer can be
-    # refreshed when the region or year selector changes.
-    _risk_crop = CropType.objects.order_by('name').first()
-    _risk_irrigation = IrrigationMethod.objects.order_by('name').first()
-    _drought_risk = assess_drought_risk(
-        region,
-        _risk_crop.name if _risk_crop else '',
-        _risk_irrigation.name if _risk_irrigation else '',
-    )
-    drought_risk_payload = {
-        'level': str(_drought_risk.get('risk_level') or 'Unknown'),
-        'score': _drought_risk.get('score'),
-        'spei': _drought_risk.get('spei'),
-        'measured_on': (_drought_risk['measured_on'].strftime('%Y-%m')
-                        if _drought_risk.get('measured_on') else None),
-        'stale': bool(_drought_risk.get('stale')),
-        'band': _drought_risk.get('band') or 'unknown',
-        'days_old': _drought_risk.get('days_old'),
-        'source': _drought_risk.get('source'),
-        'source_label': str(_drought_risk.get('source_label') or ''),
-        'recommendation': str(_drought_risk.get('recommendation') or ''),
-    }
-    # A saved prediction is reused only on the day it was made; from the next
-    # day it is regenerated (a few seconds) so the scores follow new data.
-    fresh = (latest_prediction is not None
-             and timezone.localtime(latest_prediction.generated_at).date() >= timezone.localdate()
-             # saved before the risk breakdown existed: regenerate once
-             and isinstance(latest_prediction.drivers, dict) and 'breakdown' in latest_prediction.drivers)
-    if latest_prediction and fresh and not refresh:
-        sm_today = float(latest_prediction.soil_moisture_today_pct or 0)
-        sm_7 = float(latest_prediction.soil_moisture_7day_pct or 0)
-        sm_30 = float(latest_prediction.soil_moisture_30day_pct or 0)
-        return JsonResponse({
-            'success': True,
-            'source': 'database',
-            'prediction': {
-                'region': region.name,
-                'year': year.label,
-                'generated_at': latest_prediction.generated_at,
-                'stations': stations_data,
-                'drought_risk': drought_risk_payload,
-                'risk_scores': {
-                    'today': float(latest_prediction.current_risk_score),
-                    'day_7': float(latest_prediction.risk_7day),
-                    'day_30': float(latest_prediction.risk_30day),
-                },
-                'current': {
-                    'soil_moisture_pct': sm_today,
-                    'soil_water_percent_of_capacity': round(min(100, (sm_today / _fc) * 100), 1) if sm_today and _fc > 0 else 0,
-                },
-                'forecasts': {
-                    'soil_moisture_7day_pct': sm_7,
-                    'soil_moisture_30day_pct': sm_30,
-                },
-                'drivers': latest_prediction.drivers,
-                'llm_explanation': latest_prediction.explanation,
-                'warning': _prediction_warning_block(latest_prediction.validation_metrics),
-                'rainfall_forecast': {
-                    'source': latest_prediction.rainfall_forecast.get('source'),
-                    'n_forecast_days': latest_prediction.rainfall_forecast.get('n_forecast_days'),
-                    'rain_7d_mm': float(latest_prediction.forecast_rain_7d_mm) if latest_prediction.forecast_rain_7d_mm is not None else None,
-                    'rain_30d_mm': float(latest_prediction.forecast_rain_30d_mm) if latest_prediction.forecast_rain_30d_mm is not None else None,
-                },
-            },
-        })
-
+    from ..services import grid_risk, risk_breakdown
+    drought_risk = grid_risk.summary()
     try:
-        from ..prediction_engine.pipeline import DroughtPredictionPipeline
-
-        pipeline = DroughtPredictionPipeline()
-        result = pipeline.predict_for_region(region, year, use_llm=use_llm)
-        saved_prediction = pipeline.save_prediction(
-            region, year, result,
-            validation_metrics=pipeline.validation_metrics,
-        )
-
-        return JsonResponse({
-            'success': True,
-            'source': 'generated',
-            'prediction_id': saved_prediction.id,
-            'prediction': {
-                'region': region.name,
-                'year': year.label,
-                'generated_at': saved_prediction.generated_at,
-                'stations': stations_data,
-                'drought_risk': drought_risk_payload,
-                'risk_scores': result['risk_scores'],
-                'current': result['current'],
-                'forecasts': result['forecasts'],
-                'drivers': result['drivers'],
-                'llm_explanation': result['llm_explanation'],
-                'warning': result.get('warning') or _prediction_warning_block(saved_prediction.validation_metrics),
-                'rainfall_forecast': result.get('rainfall_forecast', {}),
-            },
-        })
-    except Exception as exc:
-        logger.warning('Prediction generation failed: %s', exc)
-        if latest_prediction is not None:
-            sm_today = float(latest_prediction.soil_moisture_today_pct or 0)
-            return JsonResponse({
-                'success': True,
-                'source': 'database',
-                'warning': 'Fresh prediction unavailable, showing cached results.',
-                'prediction': {
-                    'region': region.name,
-                    'year': year.label,
-                    'generated_at': latest_prediction.generated_at,
-                    'drought_risk': drought_risk_payload,
-                    'risk_scores': {
-                        'today': float(latest_prediction.current_risk_score),
-                        'day_7': float(latest_prediction.risk_7day),
-                        'day_30': float(latest_prediction.risk_30day),
-                    },
-                    'current': {
-                        'soil_moisture_pct': sm_today,
-                        'soil_water_percent_of_capacity': round(min(100, (sm_today / _fc) * 100), 1) if sm_today and _fc > 0 else 0,
-                    },
-                    'forecasts': {
-                        'soil_moisture_7day_pct': float(latest_prediction.soil_moisture_7day_pct or 0),
-                        'soil_moisture_30day_pct': float(latest_prediction.soil_moisture_30day_pct or 0),
-                    },
-                    'drivers': latest_prediction.drivers,
-                    'llm_explanation': latest_prediction.explanation,
-                    'warning': _prediction_warning_block(latest_prediction.validation_metrics),
-                    'rainfall_forecast': {
-                        'source': latest_prediction.rainfall_forecast.get('source'),
-                        'n_forecast_days': latest_prediction.rainfall_forecast.get('n_forecast_days'),
-                        'rain_7d_mm': float(latest_prediction.forecast_rain_7d_mm) if latest_prediction.forecast_rain_7d_mm is not None else None,
-                        'rain_30d_mm': float(latest_prediction.forecast_rain_30d_mm) if latest_prediction.forecast_rain_30d_mm is not None else None,
-                    },
-                },
-            })
-        return JsonResponse({'success': False, 'error': str(exc)}, status=500)
-
-
-# ============== SPEI FORECAST API ==============
-@require_http_methods(['GET'])
-def spei_forecast_api(request):
-    """Return the latest monthly SPEI drought outlook for a region.
-
-    GET /api/spei-forecast/?region=<id>
-    (without ?region= returns the most recent forecast for any region)
-    """
-    from ..models import SpeiForecast
-
-    region_id = request.GET.get('region')
-    qs = SpeiForecast.objects.select_related('region')
-    if region_id:
-        qs = qs.filter(region_id=region_id)
-    forecast = qs.first()
-    if forecast is None:
-        return JsonResponse(
-            {'error': 'No SPEI forecast available. Run: python manage.py train_spei_models'},
-            status=404,
-        )
-    vm = forecast.validation_metrics or {}
-    warning = vm.get('warning_t1')
-    if warning is None:
-        warning, _ = drought_warning(forecast.prob_drought_t1,
-                                     forecast.spei_t1)
-    band_key, band_label = drought_probability_band(forecast.prob_drought_t1)
+        breakdown = risk_breakdown.build(region)
+    except Exception as exc:                 # Earth Engine or grid data unavailable
+        logger.warning('Risk breakdown unavailable: %s', exc)
+        breakdown = None
 
     return JsonResponse({
-        'region': forecast.region.name,
-        'region_id': forecast.region_id,
-        'generated_at': forecast.generated_at,
-        'feature_month': forecast.feature_month,
-        'forecast': {
-            't1': {
-                'target_month': forecast.target_month_t1,
-                'spei': float(forecast.spei_t1) if forecast.spei_t1 is not None else None,
-                'prob_drought': forecast.prob_drought_t1,
-                'risk_score': forecast.score_t1,
-                'risk_level': forecast.level_t1,
-                'recommendations': forecast.recommendations_t1,
-                'warning': bool(warning),
-                'warning_source': vm.get('warning_source'),
-                'probability_band': band_key,
-                'probability_label': band_label,
-                'months_behind_today': vm.get('months_behind_today'),
-            },
-            't3': {
-                'target_month': forecast.target_month_t3,
-                'spei': float(forecast.spei_t3) if forecast.spei_t3 is not None else None,
-                'prob_drought': forecast.prob_drought_t3,
-                'risk_score': forecast.score_t3,
-                'risk_level': forecast.level_t3,
-                'recommendations': forecast.recommendations_t3,
-            },
+        'success': True,
+        'source': 'grid',
+        'prediction': {
+            'region': region.name,
+            'year': year.label if year else None,
+            'generated_at': drought_risk.get('generated_at'),
+            'stations': _get_region_stations(region, year),
+            'drought_risk': drought_risk,
+            'current': _latest_probe_moisture(),
+            'drivers': {'breakdown': breakdown} if breakdown else {},
         },
-        'top_drivers': forecast.top_drivers,
-        'validation_metrics': forecast.validation_metrics,
-        'model_version': forecast.model_version,
     })
+
+
+def _latest_probe_moisture():
+    """Newest soil-probe reading: mean moisture of its depths (% vol), or nothing."""
+    from ..models import SoilProbeReading
+    r = SoilProbeReading.objects.order_by('-measured_at').first()
+    if r is None:
+        return {}
+    vals = [v for v in (r.moisture_1, r.moisture_2, r.moisture_3) if v is not None]
+    if not vals:
+        return {}
+    return {'soil_moisture_pct': round(sum(vals) / len(vals), 1),
+            'measured_at': r.measured_at.isoformat(), 'source': 'soil probe'}
 
 
 # ============== CROP RECOMMENDATION API ==============
@@ -892,76 +672,40 @@ def weather_forecast_api(request):
 
 
 # ============== GRIDDED DROUGHT FORECAST API ==============
-@require_http_methods(['GET'])
-def drought_grid_api(request):
-    """Latest 29-cell SPEI forecast for Ichkeul (built by `manage.py build_drought_grid`)."""
+def drought_grid_payload():
+    """The published grid forecast with the website's extras, or None when none is built.
+
+    Shared by the website API and the farmer app's API so both show the same map.
+    """
     from ..models import DroughtGridForecast
     run = DroughtGridForecast.objects.first()
     if run is None:
-        return JsonResponse({'error': 'No gridded drought forecast has been built yet. '
-                                      'Run: python manage.py build_drought_grid'}, status=404)
+        return None
     payload = dict(run.payload)
     payload['generated_at'] = run.generated_at.isoformat()
     issue = run.issue_month
     today = timezone.now().date()
     payload['months_behind_today'] = (today.year - issue.year) * 12 + today.month - issue.month
+    # Same headline view, 0-100 scores and basin drivers as the analysis page.
+    from ..services import grid_risk
+    payload.update(grid_risk.outlook_extras(payload, today))
+    return payload
+
+
+@require_http_methods(['GET'])
+def drought_grid_api(request):
+    """Latest 29-cell SPEI forecast for Ichkeul (built by `manage.py build_drought_grid`)."""
+    payload = drought_grid_payload()
+    if payload is None:
+        return JsonResponse({'error': 'No gridded drought forecast has been built yet. '
+                                      'Run: python manage.py build_drought_grid'}, status=404)
     return JsonResponse(payload)
 
 
 # ============== SPEI OUTLOOK PAGE ==============
 def spei_outlook_view(request):
-    """SPEI drought outlook page: latest per-region forecast + live
-    verification scoreboard (predicted vs what actually happened) and a
-    16-day temperature/rainfall forecast from Open-Meteo."""
-    from ..models import Region, SpeiForecast, SpeiVerification
-
-    forecasts = []
-    for region in Region.objects.filter(latitude__isnull=False).order_by('name'):
-        fc = SpeiForecast.objects.filter(region=region).first()
-        if not fc:
-            continue
-        vm = fc.validation_metrics or {}
-        warned = vm.get('warning_t1')
-        if warned is None:
-            warned, warn_source = drought_warning(fc.prob_drought_t1, fc.spei_t1)
-        else:
-            warn_source = vm.get('warning_source')
-        band_key, band_label = drought_probability_band(fc.prob_drought_t1)
-        fc.warning_t1 = bool(warned)
-        fc.warning_source = warn_source
-        fc.band_t1 = band_key
-        fc.band_label_t1 = band_label
-        # Lag is measured against today, not against the day the forecast was
-        # generated: a card must not keep reading "next month" as it ages.
-        today = timezone.now().date()
-        if fc.target_month_t1:
-            fc.months_behind = ((today.year * 12 + today.month)
-                                - (fc.target_month_t1.year * 12 + fc.target_month_t1.month))
-        else:
-            fc.months_behind = vm.get('months_behind_today')
-        fc.stale = (fc.months_behind or 0) > MAX_FORECAST_LAG_MONTHS
-        # Stored as a fraction (0-1); the card shows a percentage.
-        prob = fc.prob_drought_t1
-        fc.prob_pct_t1 = None if prob is None else round(float(prob) * 100 if float(prob) <= 1 else float(prob))
-        forecasts.append(fc)
-
-    verifications = list(SpeiVerification.objects.select_related('region')
-                         .order_by('-target_month')[:30])
-    total = SpeiVerification.objects.count()
-    events = list(SpeiVerification.objects.filter(drought_actual=True))
-    caught = sum(1 for v in events if v.flag_correct)
-    exact = SpeiVerification.objects.filter(level_exact=True).count()
-    stats = {
-        'total': total,
-        'events': len(events),
-        'caught': caught,
-        'recall_pct': round(100 * caught / len(events)) if events else None,
-        'exact_pct': round(100 * exact / total) if total else None,
-    }
-    stale_months = max((f.months_behind or 0) for f in forecasts) if forecasts else 0
-    if stale_months <= MAX_FORECAST_LAG_MONTHS:
-        stale_months = 0
-
+    """SPEI drought outlook page: the gridded scenario forecast (loaded by the
+    page from /api/drought-grid/) and a 16-day Open-Meteo weather forecast."""
     # Live 16-day weather forecast (Open-Meteo). Rendered server-side first,
     # then refreshed in place by the region selector via /api/weather-forecast/.
     weather_regions = regions_with_coordinates()
@@ -977,9 +721,7 @@ def spei_outlook_view(request):
     weather = get_region_forecast(weather_region, days=16) if weather_region else None
 
     return render(request, 'dashboard/spei_outlook.html',
-                  {'forecasts': forecasts, 'verifications': verifications,
-                   'stats': stats, 'stale_months': stale_months,
-                   'weather_regions': weather_regions,
+                  {'weather_regions': weather_regions,
                    'weather_region': weather_region,
                    'weather': weather})
 
@@ -987,7 +729,7 @@ def spei_outlook_view(request):
 # ============== PLANTING CALENDAR & AGRO-CLIMATIC OUTLOOK ==============
 def planting_calendar_view(request):
     """Adaptive Planting Window Calendar & Agro-Climatic Outlook view."""
-    from ..models import Region, SpeiForecast
+    from ..models import Region
 
     regions = Region.objects.filter(latitude__isnull=False).order_by('name')
     region_id = request.GET.get('region')
@@ -1000,16 +742,9 @@ def planting_calendar_view(request):
     if not selected_region and regions.exists():
         selected_region = regions.first()
 
-    forecasts = []
-    for reg in regions:
-        fc = SpeiForecast.objects.filter(region=reg).first()
-        if fc:
-            forecasts.append(fc)
-
     return render(request, 'dashboard/calendar.html', {
         'regions': regions,
         'selected_region': selected_region,
-        'forecasts': forecasts,
         'active_page': 'calander',
     })
 

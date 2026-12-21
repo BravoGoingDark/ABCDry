@@ -53,7 +53,7 @@ class Command(BaseCommand):
                 fc = wp = None
                 if None not in (soil['sand'], soil['clay'], soil['silt']):
                     fc = calculate_field_capacity(soil['sand'], soil['clay'], soil['silt'], soil['om'] or 0)
-                    wp = calculate_wilting_point(soil['sand'], soil['clay'], soil['silt'])
+                    wp = calculate_wilting_point(soil['sand'], soil['clay'], soil['silt'], soil['om'] or 0)
 
                 def r(v, n=2):
                     return None if v is None else round(v, n)

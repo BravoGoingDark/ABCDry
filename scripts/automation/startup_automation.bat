@@ -41,8 +41,5 @@ echo    Example: CELERY_BROKER_URL=redis://localhost:6379/0
 echo.
 echo Scheduled Tasks:
 echo   * 2:00 AM UTC - Refresh materialized views
-echo   * 3:00 AM UTC - Pull satellite data ^& retrain models
-echo   * 4:00 AM UTC - Generate daily risk assessments
-echo   * 5:00 AM UTC ^(Sundays^) - Validate SPI forecasts
 echo.
 pause

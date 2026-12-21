@@ -51,6 +51,11 @@ PAST_DAYS = 60          # spin-up: enough to forget the assumed starting state
 FORECAST_DAYS = 16      # Open-Meteo maximum
 SHOWN_PAST_DAYS = 7     # history shown on the page
 WEATHER_CACHE_TTL = 60 * 60
+# When Open-Meteo and every backup fail, remember it briefly: without this
+# each farm screen paid the retry pause again (2 s per tasks call, measured
+# under load with the upstreams unreachable).
+WEATHER_ERROR_TTL = 60 * 2
+_WEATHER_DOWN = 'down'
 ROOT_MIN_M = 0.15       # seed / transplant rooting depth
 OUTLOOK_MONTHS = 3
 
@@ -97,7 +102,7 @@ def fetch_daily_water(lat, lon, past_days=PAST_DAYS, forecast_days=FORECAST_DAYS
     key = f'irrigation:wx:{lat:.3f}:{lon:.3f}:{past_days}:{forecast_days}'
     hit = cache.get(key)
     if hit is not None:
-        return hit
+        return None if hit == _WEATHER_DOWN else hit
     params = {
         'latitude': round(lat, 4), 'longitude': round(lon, 4),
         'daily': 'precipitation_sum,et0_fao_evapotranspiration,temperature_2m_max,'
@@ -114,6 +119,7 @@ def fetch_daily_water(lat, lon, past_days=PAST_DAYS, forecast_days=FORECAST_DAYS
             rows = daily_water(lat, lon, past_days, forecast_days)
         except Exception as exc2:
             logger.warning('Backup irrigation weather failed at (%s, %s): %r', lat, lon, exc2)
+            cache.set(key, _WEATHER_DOWN, WEATHER_ERROR_TTL)
             return None
         cache.set(key, rows, WEATHER_CACHE_TTL)
         return rows

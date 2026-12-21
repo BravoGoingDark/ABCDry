@@ -33,6 +33,12 @@ SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-66smicwg%c3fi$c84ijtsjn1fu
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv('DEBUG', 'True') == 'True'
 
+# Fail closed: a production-mode server (DEBUG off) must never sign sessions
+# and tokens with the key that is published in this repository.
+if not DEBUG and SECRET_KEY.startswith('django-insecure-'):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured('Set the SECRET_KEY environment variable when DEBUG is False.')
+
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', '127.0.0.1,localhost,abcdry-1.onrender.com,abcdry.onrender.com').split(',')
 
 
@@ -349,32 +355,12 @@ CELERY_TASK_TIME_LIMIT = 30 * 60  # 30 minutes hard limit
 from celery.schedules import crontab
 
 CELERY_BEAT_SCHEDULE = {
-    # Two Ichkeul stations: new ERA5-Land / CHIRPS days, provisional rain replaced (daily 05:30 UTC)
-    'update-station-climate-daily': {
-        'task': 'dashboard.tasks.update_station_climate',
-        'schedule': crontab(hour=5, minute=30),
-        'options': {'expires': 6 * 3600}
-    },
     # SmartFarm soil probe: reports ~once a day; poll every 3 hours
     'sync-smartfarm-probe': {
         'task': 'dashboard.tasks.sync_smartfarm_probe',
         'schedule': crontab(minute=15, hour='*/3'),
         'options': {'expires': 3600}
     },
-    # Daily satellite data pull (3 AM UTC)
-    'pull-satellite-daily': {
-        'task': 'dashboard.tasks.pull_satellite_and_retrain',
-        'schedule': crontab(hour=3, minute=0),
-        'options': {'expires': 3600}  # Task expires after 1 hour
-    },
-    
-    # Daily drought risk assessments (4 AM UTC, after satellite pull)
-    'generate-daily-risk': {
-        'task': 'dashboard.tasks.generate_daily_risk_assessments',
-        'schedule': crontab(hour=4, minute=0),
-        'options': {'expires': 3600}
-    },
-    
     # Refresh materialized views (2 AM UTC, before satellite pull)
     'refresh-views-daily': {
         'task': 'dashboard.tasks.refresh_materialized_views',
@@ -382,14 +368,15 @@ CELERY_BEAT_SCHEDULE = {
         'options': {'expires': 3600}
     },
     
-    # Validate SPI forecasts weekly (Sunday 5 AM UTC)
-    'validate-spi-weekly': {
-        'task': 'dashboard.tasks.validate_spi_forecast',
-        'schedule': crontab(day_of_week=0, hour=5, minute=0),
-        'options': {'expires': 7200}
+    # Weekly drought-grid refresh (Monday 06:00 UTC): newest months from ERA5-Land,
+    # swapped for CHIRPS as soon as CHIRPS publishes them
+    'refresh-drought-grid-weekly': {
+        'task': 'dashboard.tasks.refresh_drought_grid',
+        'schedule': crontab(day_of_week=1, hour=6, minute=0),
+        'options': {'expires': 6 * 3600}
     },
 
-    # Monthly SPEI forecast refresh + verification (3rd of month, after CHIRPS data lands)
+    # Monthly: satellite rows + full drought-grid rebuild and re-verification (3rd, after CHIRPS lands)
     'monthly-spei-forecast': {
         'task': 'dashboard.tasks.monthly_spei_forecast',
         'schedule': crontab(day_of_month=3, hour=4, minute=0),

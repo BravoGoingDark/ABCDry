@@ -1,4 +1,5 @@
 import json
+import logging
 import math
 from datetime import datetime, timedelta
 from urllib.error import URLError
@@ -50,7 +51,7 @@ from .utils import (
     assess_drought_risk,
     _degree_to_compass,
     _region_map_config,
-    _lakes_by_region,
+    _navbar_lakes,
     _dashboard_js_i18n,
     _svg_points,
     _chart_series,
@@ -63,18 +64,7 @@ from .utils import (
     _get_region_stations,
 )
 
-
-def _demo_dashboard_chart_data():
-    """Return realistic sample data when a region has no recent metric rows."""
-    months = ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May"]
-    return {
-        "chart_months": months,
-        "climate_rainfall": [48, 41, 58, 72, 93, 66, 54, 63, 82, 75, 59, 51],
-        "climate_temp": [27, 29, 30, 32, 34, 35, 33, 30, 28, 25, 23, 22],
-        "drought_spi": [0.4, 0.2, -0.3, -0.8, -1.2, -0.5, 0.1, 0.5, 0.2, -0.6, -1.0, -0.4],
-        "drought_spei": [0.2, 0.1, -0.4, -0.7, -1.4, -0.9, -0.2, 0.3, 0.1, -0.5, -1.1, -0.7],
-        "ndvi_values": [0.48, 0.52, 0.58, 0.65, 0.72, 0.76, 0.80, 0.78, 0.74, 0.70, 0.64, 0.60],
-    }
+logger = logging.getLogger(__name__)
 
 
 def live_metrics_api(request):
@@ -287,21 +277,8 @@ def dashboard_view(request):
 
         chart_months = _chart_months(climate_qs, "rainfall_mm")
 
-    # Per-series demo fallback: each empty series gets realistic sample data
-    # independently so that even partial data never leaves a chart line blank.
-    demo = _demo_dashboard_chart_data()
-    if not climate_rainfall:
-        climate_rainfall = demo["climate_rainfall"]
-    if not climate_temp:
-        climate_temp = demo["climate_temp"]
-    if not drought_spi:
-        drought_spi = demo["drought_spi"]
-    if not drought_spei:
-        drought_spei = demo["drought_spei"]
-    if not ndvi_values:
-        ndvi_values = demo["ndvi_values"]
-    if not any(chart_months):
-        chart_months = demo["chart_months"]
+    # A series without recorded data stays empty (the chart line is left out);
+    # it is never filled with sample values that would read as observations.
 
     climate_rainfall_norm = _normalize(climate_rainfall)
     climate_temp_norm = _normalize(climate_temp)
@@ -339,7 +316,7 @@ def dashboard_view(request):
         "selected_year": chart_year,
         "region_map_config_json": json.dumps(_region_map_config()),
         "region_map_json": json.dumps(_region_map_config()),
-        "lakes_by_region_json": json.dumps(_lakes_by_region()),
+        "lakes_by_region_json": json.dumps(_navbar_lakes()),
         "dashboard_js_i18n_json": json.dumps(_dashboard_js_i18n()),
         "sensors": Sensor.objects.filter(is_active=True).select_related("region"),
         "stations": _get_region_stations(chart_region, chart_year),
@@ -411,19 +388,7 @@ def chart_data_api(request):
 
         chart_months = _chart_months(climate_qs, "rainfall_mm")
 
-    demo = _demo_dashboard_chart_data()
-    if not climate_rainfall:
-        climate_rainfall = demo["climate_rainfall"]
-    if not climate_temp:
-        climate_temp = demo["climate_temp"]
-    if not drought_spi:
-        drought_spi = demo["drought_spi"]
-    if not drought_spei:
-        drought_spei = demo["drought_spei"]
-    if not ndvi_values:
-        ndvi_values = demo["ndvi_values"]
-    if not any(chart_months):
-        chart_months = demo["chart_months"]
+    # Empty series stay empty: no sample values in place of observations.
 
     climate_rainfall_norm = _normalize(climate_rainfall)
     climate_temp_norm = _normalize(climate_temp)
@@ -573,6 +538,18 @@ HISTORICAL_METRICS_CATALOG = {
                 "min_bound": 5.0,
                 "max_bound": 45.0,
                 "description": _("Soil water content across effective root zone."),
+            },
+            "probe_moisture_percent": {
+                "label": _("Soil Moisture (field probe)"),
+                "unit": "%",
+                "chart_type": "line",
+                "color": "#2563eb",
+                "decimals": 1,
+                "baseline_mean": 25.0,
+                "amplitude": 10.0,
+                "min_bound": 0.0,
+                "max_bound": 60.0,
+                "description": _("Soil moisture measured in the field by the soil probe: daily mean of its depths."),
             },
             "ph_level": {
                 "label": _("Soil pH"),
@@ -931,88 +908,6 @@ HISTORICAL_METRICS_CATALOG = {
 }
 
 
-def _generate_synthetic_historical_observations(region, category_key, metric_key, metric_cfg, start_date, end_date, interval_key):
-    """Generate deterministic, realistic previous observations for Tunisia when DB table is empty."""
-    region_id = region.id if region else 1
-    region_name = region.name if region else "Ichkeul"
-    
-    total_days = max(1, (end_date - start_date).days)
-    if interval_key == '7d':
-        step_days = 1
-    elif interval_key == '30d':
-        step_days = 1
-    elif interval_key == '90d':
-        step_days = 3
-    elif interval_key == '6m':
-        step_days = 7
-    elif interval_key == '1y':
-        step_days = 7
-    elif interval_key == '5y':
-        step_days = 30
-    elif interval_key == 'all':
-        step_days = 30
-    else:
-        if total_days <= 31:
-            step_days = 1
-        elif total_days <= 180:
-            step_days = 3
-        elif total_days <= 730:
-            step_days = 7
-        else:
-            step_days = 30
-
-    baseline = float(metric_cfg.get("baseline_mean", 20.0))
-    amplitude = float(metric_cfg.get("amplitude", 10.0))
-    min_b = float(metric_cfg.get("min_bound", 0.0))
-    max_b = float(metric_cfg.get("max_bound", 100.0))
-    decimals = int(metric_cfg.get("decimals", 1))
-
-    cur_date = start_date
-    records = []
-    
-    while cur_date <= end_date:
-        doy = cur_date.timetuple().tm_yday
-        m = cur_date.month
-        y = cur_date.year
-        
-        # Seasonality phase
-        if "temp" in metric_key or "lst" in metric_key:
-            # Peak in summer (July/August, doy ~ 205)
-            val = baseline + amplitude * math.sin(2 * math.pi * (doy - 105) / 365.25)
-        elif "rain" in metric_key or "precip" in metric_key or "water_applied" in metric_key:
-            # Peak in winter (December/January, doy ~ 15)
-            val = baseline + amplitude * math.cos(2 * math.pi * (doy - 15) / 365.25)
-        elif "moist" in metric_key or "ndwi" in metric_key:
-            # Soil moisture peaks in late winter / early spring
-            val = baseline + amplitude * math.cos(2 * math.pi * (doy - 45) / 365.25)
-        elif "ndvi" in metric_key or "vci" in metric_key or "conductance" in metric_key:
-            # Vegetation greenness peaks in March/April (doy ~ 90)
-            val = baseline + amplitude * math.sin(2 * math.pi * (doy - 10) / 365.25)
-        elif "spei" in metric_key or "spi" in metric_key or "pdsi" in metric_key:
-            # Multi-month oscillation
-            cycle_idx = (y * 12 + m)
-            val = baseline + amplitude * 0.7 * math.sin(2 * math.pi * cycle_idx / 22.0)
-        else:
-            val = baseline + amplitude * 0.5 * math.sin(2 * math.pi * doy / 365.25)
-            
-        # Pseudorandom organic noise deterministic by date and region
-        hash_seed = (y * 367 + m * 31 + cur_date.day * 13 + region_id * 17) % 1000
-        noise = ((hash_seed / 1000.0) - 0.5) * (amplitude * 0.45)
-        val = max(min_b, min(max_b, val + noise))
-        
-        station_suffix = "V8 St Humide Inf" if (cur_date.day % 2 == 0) else "V8 St Sub Humide"
-        subregion_label = f"{region_name} - {station_suffix}"
-
-        records.append({
-            "date": cur_date.strftime("%Y-%m-%d"),
-            "value": round(val, decimals),
-            "subregion": subregion_label,
-        })
-        cur_date += timedelta(days=step_days)
-
-    return records
-
-
 def historical_observations_api(request):
     """API endpoint providing historical time-series observations for any metric, region, and interval."""
     region_id = request.GET.get('region_id')
@@ -1051,10 +946,11 @@ def historical_observations_api(request):
         'agricultural': AgriculturalMetrics,
     }
     model_cls = model_map.get(category_key, ClimateMetrics)
+    on_model = metric_key in {fld.name for fld in model_cls._meta.fields}
 
     # Reference end date: latest date in DB or today
     latest_db_date = None
-    if region and isinstance(region, Region):
+    if on_model and region and isinstance(region, Region):
         try:
             latest_obj = model_cls.objects.filter(
                 region=region,
@@ -1067,6 +963,18 @@ def historical_observations_api(request):
             pass
 
     reference_end_date = latest_db_date or timezone.now().date()
+
+    # Nothing recorded in the old table: the basin grid / soil probe series,
+    # when the metric has one (services/history_series).
+    derived = None
+    if latest_db_date is None and isinstance(region, Region):
+        from ..services import history_series
+        try:
+            derived = history_series.series(category_key, metric_key, region)
+        except Exception:
+            logger.exception('History series failed for %s/%s', category_key, metric_key)
+        if derived:
+            reference_end_date = derived['points'][-1][0]
 
     # Determine date window
     if interval_key == '7d':
@@ -1097,12 +1005,20 @@ def historical_observations_api(request):
             start_date = reference_end_date - timedelta(days=365)
             end_date = reference_end_date
     else:  # 'all' or default
-        start_date = reference_end_date - timedelta(days=365 * 10)
+        start_date = derived['points'][0][0] if derived else reference_end_date - timedelta(days=365 * 10)
         end_date = reference_end_date
 
     # Query DB
     records = []
-    if region and isinstance(region, Region):
+    if derived:
+        # Preset windows end on the newest value and reach back N days, start
+        # excluded: 1Y of monthly values is 12 months, 7D of daily ones 7 days.
+        inclusive = interval_key in ('all', 'custom')
+        records = [{'date': d.strftime('%Y-%m-%d'), 'value': round(v, metric_cfg['decimals']),
+                    'subregion': region.name}
+                   for d, v in derived['points']
+                   if (start_date <= d if inclusive else start_date < d) and d <= end_date]
+    elif on_model and region and isinstance(region, Region):
         try:
             qs = model_cls.objects.filter(region=region, **{f"{metric_key}__isnull": False})
             if start_date:
@@ -1128,25 +1044,14 @@ def historical_observations_api(request):
         except Exception:
             records = []
 
-    # If no DB records exist for this combination, generate realistic synthetic observations
-    if not records:
-        records = _generate_synthetic_historical_observations(
-            region=region,
-            category_key=category_key,
-            metric_key=metric_key,
-            metric_cfg=metric_cfg,
-            start_date=start_date,
-            end_date=end_date,
-            interval_key=interval_key,
-        )
-
-    # Compute Statistics
-    values = [r['value'] for r in records] if records else [metric_cfg['baseline_mean']]
+    # No recorded observations means no data: the page shows an empty chart
+    # and '--' rather than generated values that would pass for measurements.
+    values = [r['value'] for r in records]
     count = len(records)
-    mean_val = sum(values) / max(1, count)
-    min_val = min(values)
-    max_val = max(values)
-    latest_val = values[-1]
+    mean_val = sum(values) / count if count else None
+    min_val = min(values) if values else None
+    max_val = max(values) if values else None
+    latest_val = values[-1] if values else None
     latest_date = records[-1]['date'] if records else ''
 
     min_date = ''
@@ -1237,7 +1142,7 @@ def historical_observations_api(request):
             "count": count,
             "latest": latest_val,
             "latest_date": latest_date,
-            "mean": round(mean_val, metric_cfg['decimals']),
+            "mean": round(mean_val, metric_cfg['decimals']) if mean_val is not None else None,
             "min": min_val,
             "min_date": min_date,
             "max": max_val,
@@ -1245,6 +1150,9 @@ def historical_observations_api(request):
             "trend_pct": trend_pct,
         },
         "observations": enhanced_records[::-1],  # descending chronological for table
+        "available": bool(records),
+        "source": derived['source'] if derived else (str(_("Recorded observations")) if records else None),
+        "resolution": derived['resolution'] if derived else ('records' if records else None),
         "categories_catalog": categories_catalog,
     }
     return JsonResponse(payload)
@@ -1352,12 +1260,8 @@ def historical_export_excel(request):
                 rows_written = 0
 
         if rows_written == 0:
-            # Fallback synthetic export so users get data
-            st_date = datetime.strptime(date_from, '%Y-%m-%d').date() if date_from else (timezone.now().date() - timedelta(days=365))
-            en_date = datetime.strptime(date_to, '%Y-%m-%d').date() if date_to else timezone.now().date()
-            synth_records = _generate_synthetic_historical_observations(region, category_key, metric_key, metric_cfg, st_date, en_date, '1y')
-            for r in synth_records:
-                ws.append([region.name, r.get('subregion', region.name), r['date'], float(r['value'])])
+            # An export holds recorded observations only, never generated ones.
+            ws.append(['No recorded observations for this region, metric and period.'])
 
         response = HttpResponse(
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

@@ -51,7 +51,7 @@ This project is a Django-based agricultural risk monitoring and forecasting appl
 python manage.py migrate
 python manage.py runserver
 python manage.py collectstatic
-python manage.py update_station_climate   # new daily climate for the two Ichkeul stations
+python manage.py build_drought_grid       # basin climate grid + SPEI scenario forecast (Earth Engine)
 python manage.py sync_smartfarm           # new SmartFarm soil-probe readings
 python manage.py warm_map_layers          # prepare today's analysis-map layers (NDVI, NDWI, temperature, rain, SPI)
 ```

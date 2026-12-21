@@ -4,7 +4,7 @@ from dashboard.models import (
     Region, ObservationYear, CropType, IrrigationMethod,
     SoilMetrics, ClimateMetrics, DroughtIndices, AgriculturalMetrics,
     RemoteSensingMetrics, HydrologyMetrics, EnvironmentalSnapshot,
-    RiskAssessment, DroughtPrediction, Sensor, DataImportLog
+    RiskAssessment, Sensor, DataImportLog
 )
 
 
@@ -46,7 +46,6 @@ class Command(BaseCommand):
             ("Hydrology Metrics", HydrologyMetrics),
             ("Environmental Snapshots", EnvironmentalSnapshot),
             ("Risk Assessments", RiskAssessment),
-            ("Drought Predictions", DroughtPrediction),
             ("Sensors", Sensor),
             ("Data Import Logs", DataImportLog),
         ]

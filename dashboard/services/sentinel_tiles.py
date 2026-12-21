@@ -38,6 +38,7 @@ import math
 import os
 import shutil
 import threading
+import time
 from functools import lru_cache
 
 import numpy as np
@@ -125,28 +126,59 @@ def tile_in_basin(z, x, y, layer=None):
 _ee_lock = threading.Lock()
 _meta_lock = threading.Lock()
 _ee_ready = False
+# After a failed connection, callers fail fast for this long instead of each
+# retrying Google's token endpoint (~35 s of back-off per request while
+# holding _ee_lock, which stalled every map/drought request during an outage).
+EE_RETRY_AFTER_S = 300
+EE_INIT_RETRIES = 1     # retries of ee.Initialize's discovery call
+EE_CALL_RETRIES = 5     # earthengine-api's default for every other call
+_ee_failed_at = None
 
 
 def _ee():
-    global _ee_ready
+    global _ee_ready, _ee_failed_at
     try:
         import ee
     except ImportError as exc:
         raise SentinelUnavailable('earthengine-api is not installed') from exc
+    if not _ee_ready and _ee_failed_at is not None and time.monotonic() - _ee_failed_at < EE_RETRY_AFTER_S:
+        raise SentinelUnavailable('Earth Engine is unreachable (retrying in a few minutes)')
     with _ee_lock:
+        if not _ee_ready and _ee_failed_at is not None and time.monotonic() - _ee_failed_at < EE_RETRY_AFTER_S:
+            raise SentinelUnavailable('Earth Engine is unreachable (retrying in a few minutes)')
         if not _ee_ready:
             creds_file = os.getenv('GEE_CREDENTIALS_FILE') or os.getenv('GOOGLE_APPLICATION_CREDENTIALS')
             if not creds_file or not os.path.exists(creds_file):
                 raise SentinelUnavailable('GEE_CREDENTIALS_FILE is not set')
             from google.oauth2 import service_account
-            project = os.getenv('GEE_PROJECT')
-            if not project:
-                with open(creds_file) as f:
-                    project = json.load(f).get('project_id')
-            cred = service_account.Credentials.from_service_account_file(
-                creds_file, scopes=['https://www.googleapis.com/auth/earthengine.readonly'])
-            ee.Initialize(cred, project=project)
+            # No network, a DNS failure or a rejected key surface here as
+            # plain exceptions; callers only handle SentinelUnavailable, so
+            # without this an Earth Engine outage became an HTTP 500.
+            try:
+                project = os.getenv('GEE_PROJECT')
+                if not project:
+                    with open(creds_file) as f:
+                        project = json.load(f).get('project_id')
+                cred = service_account.Credentials.from_service_account_file(
+                    creds_file, scopes=['https://www.googleapis.com/auth/earthengine.readonly'])
+                # Initialisation fetches a discovery document that the client
+                # retries 5 times with exponential back-off: ~35 s measured with
+                # the network down, all spent holding _ee_lock, so every caller
+                # (public /api/drought-prediction/ included) waited that long.
+                # One retry rides out a blip; normal calls keep the default.
+                set_retries = getattr(ee.data, 'setMaxRetries', None)
+                if set_retries:
+                    set_retries(EE_INIT_RETRIES)
+                try:
+                    ee.Initialize(cred, project=project)
+                finally:
+                    if set_retries:
+                        set_retries(EE_CALL_RETRIES)
+            except Exception as exc:  # noqa: BLE001
+                _ee_failed_at = time.monotonic()
+                raise SentinelUnavailable(f'Earth Engine: {str(exc)[:200]}') from exc
             _ee_ready = True
+            _ee_failed_at = None
     return ee
 
 
@@ -493,6 +525,76 @@ def basin_anomalies(day=None):
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(out, f)
     return out
+
+
+@lru_cache(maxsize=1)
+def basin_sections():
+    """[{id, coords (GeoJSON rings), lat, lon, km2}] for the 29 grid sections."""
+    with open(BASIN_GEOJSON, encoding='utf-8') as f:
+        gj = json.load(f)
+    out = []
+    for ft in gj['features']:
+        props = ft['properties']
+        if props.get('kind') != 'section':
+            continue
+        ring = np.array(ft['geometry']['coordinates'][0], dtype=float)
+        out.append({'id': props['id'], 'coords': ft['geometry']['coordinates'],
+                    'lat': float(ring[:, 1].mean()), 'lon': float(ring[:, 0].mean()), 'km2': props.get('km2')})
+    return out
+
+
+_cells_lock = threading.Lock()
+
+
+def cell_drought(day=None):
+    """The drought layer's three signals averaged over each of the 29 grid cells:
+    SPI-3 (z), root-zone soil water z and vegetation z, with the same windows
+    and open-water mask as the tiles. Worked out once a day, kept with the tiles."""
+    day = day or today()
+    path = os.path.join(_day_dir(day), 'cells.json')
+
+    def cached():
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                return json.load(f)
+        return None
+
+    out = cached()
+    if out:
+        return out
+    with _cells_lock:
+        out = cached()
+        if out:
+            return out
+        meta = day_meta(day)
+        ee = _ee()
+        spi_p, sm_z, veg_z, water = drought_components(ee, meta['windows'])
+        img = ee.Image.cat([spi_p.rename('spi_p'), sm_z.updateMask(water.Not()).rename('soil'),
+                            veg_z.updateMask(water.Not()).rename('veg')])
+        fc = ee.FeatureCollection([ee.Feature(ee.Geometry.Polygon(s['coords']), {'cell': s['id']})
+                                   for s in basin_sections()])
+        try:
+            res = img.reduceRegions(fc, ee.Reducer.mean(), 250).getInfo()
+        except Exception as exc:
+            raise SentinelUnavailable(f'Earth Engine: {str(exc)[:200]}') from exc
+        from scipy.special import ndtri
+
+        def z(v, nd=2):
+            return None if v is None else round(float(v), nd)
+
+        cells = {}
+        for f in res['features']:
+            p = f['properties']
+            p_rank = p.get('spi_p')
+            cells[p['cell']] = {
+                'spi': None if p_rank is None else z(ndtri(min(max(p_rank, 1e-4), 1 - 1e-4))),
+                'soil': z(p.get('soil')), 'veg': z(p.get('veg')),
+            }
+        out = {'cells': cells, 'windows': {k: meta['windows'][k] for k in ('drought', 'drought_soil', 'drought_veg')}}
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(out, f)
+        return out
 
 
 def drought_detail(lat, lon):

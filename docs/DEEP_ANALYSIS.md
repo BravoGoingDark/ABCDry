@@ -62,8 +62,8 @@ These widgets are populated from the most recent data in each metric table and u
 | **Why chosen** | Direct measure of water available to plants. The single most important soil drought indicator. |
 | **What it means** | Percentage of soil volume occupied by water. 0% = bone dry, 100% = fully saturated. |
 | **How measured** | Gravimetric method (weigh wet soil, dry at 105°C, re-weigh) or time-domain reflectometry (TDR) sensors, or satellite microwave sensors. |
-| **Effect on drought** | Below ~30% = plants begin to stress. Below ~15% = permanent wilting. |
-| **Calculation** | `(weight_wet - weight_dry) / volume_soil × 100` |
+| **Effect on drought** | Depends on texture: wilting point is ~5 % in sand, ~14 % in loam, ~30 % in clay. Stress starts once the root zone has lost its readily available water (RAW = p × TAW, FAO-56), not at a fixed percentage. |
+| **Calculation** | Gravimetric: `θm = (mass_wet − mass_dry) / mass_dry`; volumetric: `θv = θm × ρb / ρw × 100` |
 | **AI usage** | Primary input for XGBoost (latest value + 7-day trend). LSTM uses it as the target variable to predict (soil moisture 7/30 days out). Heuristic: `soil_risk = (1 - moisture/field_capacity) × 100`. |
 
 ### 2.2 sand_ratio, clay_ratio, silt_ratio
@@ -113,7 +113,7 @@ These widgets are populated from the most recent data in each metric table and u
 |--------|--------|
 | **Why chosen** | These two thresholds define the **plant-available water window**. FC = upper limit (gravity has drained), WP = lower limit (plants can no longer extract). |
 | **What it means** | FC: ~30-40% for clay, ~10-15% for sand. WP: ~15-20% for clay, ~4-6% for sand. |
-| **How measured** | Pressure plate apparatus, or **estimated** via Saxton-Rawls from texture: `FC = 20 + 0.3×clay + 0.1×silt - 0.05×sand` / `WP = 8 + 0.2×clay + 0.05×silt - 0.03×sand` |
+| **How measured** | Pressure plate apparatus, or **estimated** via Saxton-Rawls from texture: Saxton & Rawls (2006) equations at −33 kPa and −1500 kPa from sand, clay and organic matter (see Section 11) |
 | **Effect on drought** | When moisture falls below FC = stress begins. At WP = plant death. The danger zone is FC → WP. |
 | **AI usage** | **Critical**: All three models normalize soil moisture against field capacity to compute risk. `risk = (1 - moisture/FC) × 100`. |
 
@@ -633,7 +633,7 @@ risk_today = min(100, soil_risk + ndvi_penalty + spi_penalty)
 
 **Future risk projection:**
 ```
-decline_factor = max(0, min(2.0, abs(soil_trend) × 10))
+decline_factor = max(0, min(2.0, −soil_trend × 10))   (drying only)
 rainfall_relief = max(0, min(20, rainfall_7d × 1.5))
 risk_7day = max(0, min(100, risk_today + decline_factor × 8 - rainfall_relief × 0.5))
 risk_30day = max(0, min(100, risk_today + decline_factor × 18 - rainfall_relief))
@@ -642,7 +642,7 @@ risk_30day = max(0, min(100, risk_today + decline_factor × 18 - rainfall_relief
 **Driver scores (heuristic):**
 ```
 rainfall_deficit = max(0, 100 - min(100, (rainfall_30d/30) × 10)) + max(0, 100 - min(100, rainfall_7d × 10))
-soil_moisture_decline = max(0, min(100, abs(soil_trend) × 300))
+soil_moisture_decline = max(0, min(100, −soil_trend × 300))   (drying only)
 high_temperature = max(0, min(100, temp_anomaly × 15))
 vegetation_stress = max(0, min(100, (1 - ndvi) × 100))
 high_evapotranspiration = max(0, min(100, etc_avg × 20))
@@ -668,14 +668,17 @@ VPD = es - ea
 # 5. Psychrometric constant (γ) — depends on atmospheric pressure
 γ = 0.000665 × 101.3  # ~0.067 kPa/°C at sea level
 
-# 6. Net radiation (Rn) — converted from solar radiation
-Rn = solar_radiation_Wm2 × 0.0864  # convert to MJ/m²/day
+# 6. Net radiation (Rn) = net shortwave − net longwave (FAO-56 Eqs. 38-40)
+Rs  = solar_radiation_Wm2 × 0.0864          # MJ/m²/day
+Rns = (1 − 0.23) × Rs                        # albedo of the grass reference
+Rnl = σ × (Tmax,K⁴ + Tmin,K⁴)/2 × (0.34 − 0.14√ea) × (1.35 Rs/Rso − 0.35)
+Rn  = Rns − Rnl                              # Rso from latitude and day of year
 
-# 7. Wind factor
-wind_factor = 0.26 × (1 + 0.54 × wind_speed_ms)
+# 7. Wind at 2 m (FAO-56 Eq. 47; ERA5 / Open-Meteo wind is at 10 m)
+u2 = u10 × 4.87 / ln(67.8 × 10 − 5.42)
 
-# 8. Reference ET (FAO-56 Penman-Monteith)
-ET0 = (0.408 × Δ × Rn + γ × wind_factor × VPD) / (Δ + γ)
+# 8. Reference ET (FAO-56 Penman-Monteith, Eq. 6)
+ET0 = (0.408 × Δ × Rn + γ × 900/(T+273) × u2 × VPD) / (Δ + γ × (1 + 0.34 × u2))
 ```
 
 ### 8.6 The Daily Water Balance
@@ -797,24 +800,28 @@ User clicks "Get Drought Prediction" (API: /api/drought-prediction/?region_id=X&
 
 ## 11. APPENDIX: FORMULA REFERENCE
 
-### Saxton & Rawls Pedotransfer Functions
+### Saxton & Rawls (2006) Pedotransfer Functions
+S, C = sand and clay as fractions (0-1), OM = organic matter in % by weight (≤ 8).
 ```
-Field Capacity (%) = 20.0 + 0.3 × clay + 0.1 × silt - 0.05 × sand
-Wilting Point (%) = 8.0 + 0.2 × clay + 0.05 × silt - 0.03 × sand
-Available Water Capacity (mm) = (FC - WP) / 100 × root_depth_mm
+θ1500t = −0.024S + 0.487C + 0.006OM + 0.005(S×OM) − 0.013(C×OM) + 0.068(S×C) + 0.031
+WP     = θ1500t + (0.14 × θ1500t − 0.02)
+θ33t   = −0.251S + 0.195C + 0.011OM + 0.006(S×OM) − 0.027(C×OM) + 0.452(S×C) + 0.299
+FC     = θ33t + (1.283 × θ33t² − 0.374 × θ33t − 0.015)
+Available Water Capacity (mm) = (FC − WP) / 100 × root_depth_mm
 ```
+Check values: loam FC 28 % / WP 14 %, clay 42 % / 30 %, sand ~10 % / 5 %.
 
-### Simplified Penman-Monteith (FAO-56)
+### Penman-Monteith (FAO-56, Allen et al. 1998)
 ```
-es = 0.6108 × exp(17.27 × T / (T + 237.3))
-ea = es × RH / 100
-VPD = es - ea
-Δ = 4098 × es / (T + 237.3)²
-γ = 0.000665 × P_atm (~0.067 at sea level)
-Rn = solar_radiation_Wm2 × 0.0864
-wind_factor = 0.26 × (1 + 0.54 × u2)
-ET0 = (0.408 × Δ × Rn + γ × wind_factor × VPD) / (Δ + γ × (1 + 0.34 × u2))
+es = [e°(Tmax) + e°(Tmin)] / 2,   e°(T) = 0.6108 × exp(17.27 × T / (T + 237.3))
+ea = es × RHmean / 100
+Δ  = 4098 × e°(Tmean) / (Tmean + 237.3)²
+γ  = 0.000665 × P,   P = 101.3 × ((293 − 0.0065 z) / 293)^5.26
+Rn = 0.77 Rs − Rnl   (net longwave Rnl from Tmax, Tmin, ea and Rs/Rso)
+u2 = u10 × 4.87 / ln(67.8 × 10 − 5.42)
+ET0 = (0.408 × Δ × Rn + γ × 900/(T+273) × u2 × (es − ea)) / (Δ + γ × (1 + 0.34 × u2))
 ```
+A day without humidity or radiation gets no ET0 (it is interpolated from its neighbours).
 
 ### Crop Evapotranspiration
 ```

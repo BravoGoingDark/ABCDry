@@ -382,54 +382,11 @@ def rank_crops(clim, soil=None, month=None, mode='rainfed', scenario='normal',
 # ------------------------------------------------------------------ #
 
 def region_climatology(region):
-    """Monthly climatology from the region's own ClimateMetrics history.
-
-    ET0 is recomputed here with full FAO-56 from monthly means of the raw
-    weather fields instead of averaging the stored ET0 column, whose values
-    differ ~3x between Ichkeul's two sample points.
-    """
-    from django.core.cache import cache
-    from dashboard.prediction_engine.physical_helpers import fao56_et0
-    from dashboard.prediction_engine.spei_features import build_spei_dataset
-
-    if region.latitude is None and not region.sample_points:
-        return None
-    cache_key = f'crop_suit_clim_{region.id}'
-    cached = cache.get(cache_key)
-    if cached:
-        return cached
-
-    monthly = build_spei_dataset(region.id)
-    if monthly.empty:
-        return None
-    need = ['rainfall_mm', 'temperature_max_c', 'temperature_min_c',
-            'solar_radiation_mjm2day', 'relative_humidity_percent', 'wind_speed_ms']
-    if any(c not in monthly.columns for c in need):
-        return None
-    by_month = monthly.groupby(monthly.index.month)
-    lat = float(region.latitude if region.latitude is not None
-                else region.sample_points[0]['lat'])
-    elev = float(region.elevation_m or 0)
-
-    clim = {}
-    for m, g in by_month:
-        mean = g[need].mean()
-        tmax, tmin = float(mean['temperature_max_c']), float(mean['temperature_min_c'])
-        clim[int(m)] = {
-            'rain_mean': float(g['rainfall_mm'].mean()),
-            'rain_p25': float(g['rainfall_mm'].quantile(0.25)),
-            'tmean': (tmax + tmin) / 2,
-            'et0': fao56_et0(tmax, tmin, float(mean['solar_radiation_mjm2day']),
-                             float(mean['relative_humidity_percent']),
-                             float(mean['wind_speed_ms']), lat,
-                             int(30.4 * m - 15), elevation_m=elev),
-        }
-    if len(clim) < 12:
-        return None
-    clim['_meta'] = {'years': f'{monthly.index.min().year}-{monthly.index.max().year}',
-                     'n_months': int(len(monthly))}
-    cache.set(cache_key, clim, 6 * 3600)
-    return clim
+    """Monthly climatology (rain mean / 25th percentile, temperature, FAO-56
+    ET0) of the Ichkeul basin grid, the last 30 complete years. None for a
+    region the grid does not cover."""
+    from .basin_climate import covers, normals
+    return normals() if covers(region) else None
 
 
 def region_soil(region):
@@ -455,20 +412,23 @@ def region_soil(region):
     return soil
 
 
+DRY_CHANCE = 0.5     # scenario share with SPEI-3 <= -1 that turns on the dry-year plan
+
+
 def drought_scenario(region):
-    """'dry' when the latest SPEI T+1 outlook raises a drought warning.
+    """'dry' when the published grid forecast gives SPEI-3 one month ahead a
+    drought chance of at least DRY_CHANCE (share of replayed past-weather
+    scenarios ending at SPEI <= -1), else 'normal'. Only a lead with verified
+    skill is used; the grid covers the Ichkeul basin only."""
+    from .basin_climate import covers
+    from .grid_risk import _lead
+    from ..models import DroughtGridForecast
 
-    Only the T+1 outlook is used: walk-forward evaluation showed the T+3
-    SPEI forecast has no skill over climatology for this region.
-    """
-    from dashboard.models import SpeiForecast
-    from dashboard.prediction_engine.spei_features import drought_warning
-
-    fc = SpeiForecast.objects.filter(region=region).first()
-    if fc is None:
+    run = DroughtGridForecast.objects.first() if covers(region) else None
+    row = _lead(run.payload or {}, '3', 1) if run else None
+    if not row or not row.get('skilful') or row.get('p_drought') is None:
         return 'normal', None
-    warning, _ = drought_warning(fc.prob_drought_t1, fc.spei_t1)
-    info = {'target_month': fc.target_month_t1, 'prob_drought': fc.prob_drought_t1,
-            'spei': float(fc.spei_t1) if fc.spei_t1 is not None else None,
-            'warning': bool(warning)}
+    warning = row['p_drought'] >= DRY_CHANCE
+    info = {'target_month': row['target_month'], 'prob_drought': row['p_drought'],
+            'spei': row.get('spei'), 'warning': bool(warning)}
     return ('dry' if warning else 'normal'), info

@@ -1,0 +1,291 @@
+openapi: 3.0.3
+info:
+  title: APWRS farmer mobile API (contract used by mobile/lib)
+  version: "2026-12"
+  description: >
+    Written from what the Flutter app sends and reads (mobile/lib/api.dart and
+    the screens). Response schemas list the keys the app depends on; extra keys
+    are allowed. Auth is "Authorization: Token <key>" (ApiTokenMiddleware).
+servers:
+  - url: http://127.0.0.1:8766
+security:
+  - token: []
+components:
+  securitySchemes:
+    token: {type: apiKey, in: header, name: Authorization}
+  parameters:
+    farmId: {name: farm_id, in: path, required: true, schema: {type: integer, minimum: 1}, example: 2}
+    activityId: {name: activity_id, in: path, required: true, schema: {type: integer, minimum: 1}, example: 2}
+    crop: {name: crop, in: query, required: false, allowEmptyValue: true, schema: {type: string, enum: [wheat, barley, oats, faba_bean, lentil, garlic, potato, tomato, pepper, alfalfa, olive, citrus, date_palm]}, example: wheat}
+    sowing: {name: sowing_date, in: query, required: false, allowEmptyValue: true, schema: {type: string, format: date, pattern: '^[1-9]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'}, example: "2026-11-01"}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties: {error: {type: string}}
+    User:
+      type: object
+      required: [username, name, role]
+      properties:
+        username: {type: string}
+        name: {type: string}
+        role: {type: string, nullable: true}
+    Polygon:
+      type: object
+      required: [type, coordinates]
+      properties:
+        type: {type: string, enum: [Polygon]}
+        coordinates:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: array
+            minItems: 4
+            maxItems: 200
+            items: {type: array, minItems: 2, maxItems: 2, items: {type: number, minimum: -180, maximum: 180}}
+    Farm:
+      type: object
+      required: [id, name, boundary, area_ha, centroid, crop, crop_name, sowing_date, irrigated,
+                 water_supply_mm, irrigation_method, irrigation_flow_m3h, last_irrigation_date]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        boundary: {$ref: '#/components/schemas/Polygon'}
+        area_ha: {type: number, minimum: 0}
+        centroid: {type: array, minItems: 2, maxItems: 2, items: {type: number}}
+        region: {type: string, nullable: true}
+        crop: {type: string, nullable: true}
+        crop_name: {type: string, nullable: true}
+        crop_names: {type: object, nullable: true}
+        sowing_date: {type: string, nullable: true, format: date}
+        irrigated: {type: boolean}
+        water_supply_mm: {type: number, nullable: true}
+        irrigation_method: {type: string, nullable: true}
+        irrigation_flow_m3h: {type: number, nullable: true}
+        last_irrigation_date: {type: string, nullable: true, format: date}
+    FarmEdit:
+      type: object
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100, pattern: '\S'}
+        crop: {type: string, enum: [wheat, barley, oats, faba_bean, lentil, garlic, potato, tomato, pepper, alfalfa, olive, citrus, date_palm]}
+        sowing_date: {type: string, format: date, pattern: '^[1-9]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'}
+        irrigated: {type: boolean}
+        water_supply_mm: {type: number, minimum: 0, maximum: 5000}
+        irrigation_method: {type: string, enum: [drip, sprinkler, surface]}
+        irrigation_flow_m3h: {type: number, exclusiveMinimum: true, minimum: 0, maximum: 10000}
+        last_irrigation_date: {type: string, format: date, pattern: '^[1-9]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$', description: not in the future}
+        boundary: {$ref: '#/components/schemas/Polygon'}
+    Activity:
+      type: object
+      required: [id, kind, status, date]
+      properties:
+        id: {type: integer}
+        kind: {type: string}
+        status: {type: string}
+        date: {type: string, format: date}
+        amount_mm: {type: number, nullable: true}
+    ActivityIn:
+      type: object
+      properties:
+        kind: {type: string, enum: [irrigation, fertilizer, treatment, scouting, sowing, harvest, other]}
+        status: {type: string, enum: [done, skipped]}
+        date: {type: string, format: date, pattern: '^[1-9]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$', description: 'within the last 365 days and not in the future (time-relative rule, not expressible in JSON Schema)'}
+        amount_mm: {type: number, exclusiveMinimum: true, minimum: 0, maximum: 500, description: only for kind=irrigation}
+        task_key: {type: string, description: longer values are cut to 80 characters (farmer_views._activity_fields)}
+        note: {type: string, description: longer values are cut to 200 characters}
+  responses:
+    Unauthorized: {description: bad or missing token, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Forbidden: {description: not a farmer account, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    NotFound: {description: not this farmer's farm, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    BadRequest: {description: invalid input, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Unavailable: {description: upstream data source unavailable, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    MethodNotAllowed: {description: wrong method}
+paths:
+  /farmer/api/auth/login/:
+    post:
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties: {username: {type: string}, password: {type: string}}
+      responses:
+        "200":
+          description: signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, user]
+                properties: {token: {type: string, minLength: 20}, user: {$ref: '#/components/schemas/User'}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+        "429": {description: too many failed sign-ins for this username (15 minutes), content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /farmer/api/me/:
+    get:
+      responses:
+        "200":
+          description: me
+          content: {application/json: {schema: {type: object, required: [user], properties: {user: {$ref: '#/components/schemas/User'}}}}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/Forbidden'}
+  /farmer/api/crops/:
+    get:
+      responses:
+        "200":
+          description: crops
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [crops]
+                properties:
+                  crops:
+                    type: array
+                    minItems: 1
+                    items:
+                      type: object
+                      required: [key, names, perennial, planting_months]
+                      properties:
+                        key: {type: string}
+                        names: {type: object, required: [en, fr, ar]}
+                        perennial: {type: boolean}
+                        planting_months: {type: array, items: {type: integer, minimum: 1, maximum: 12}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/:
+    get:
+      responses:
+        "200":
+          description: the farmer's farms
+          content: {application/json: {schema: {type: object, required: [farms], properties: {farms: {type: array, items: {$ref: '#/components/schemas/Farm'}}}}}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    post:
+      requestBody:
+        required: true
+        content: {application/json: {schema: {allOf: [{$ref: '#/components/schemas/FarmEdit'}], required: [name, boundary]}}}
+      responses:
+        "201":
+          description: created
+          content: {application/json: {schema: {type: object, required: [farm], properties: {farm: {$ref: '#/components/schemas/Farm'}}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/{farm_id}/:
+    parameters: [{$ref: '#/components/parameters/farmId'}]
+    get:
+      responses:
+        "200":
+          description: farm
+          content: {application/json: {schema: {type: object, required: [farm], properties: {farm: {$ref: '#/components/schemas/Farm'}}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    patch:
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/FarmEdit'}}}
+      responses:
+        "200":
+          description: updated
+          content: {application/json: {schema: {type: object, required: [farm], properties: {farm: {$ref: '#/components/schemas/Farm'}}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    delete:
+      responses:
+        "200":
+          description: deleted
+          content: {application/json: {schema: {type: object, required: [deleted], properties: {deleted: {type: integer}}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/{farm_id}/advice/:
+    parameters: [{$ref: '#/components/parameters/farmId'}]
+    get:
+      parameters: [{name: month, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 12}}]
+      responses:
+        "200": {description: advice, content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/{farm_id}/crop-plan/:
+    parameters: [{$ref: '#/components/parameters/farmId'}, {$ref: '#/components/parameters/crop'}, {$ref: '#/components/parameters/sowing'}]
+    get:
+      responses:
+        "200": {description: plan, content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/{farm_id}/irrigation/:
+    parameters: [{$ref: '#/components/parameters/farmId'}, {$ref: '#/components/parameters/crop'}, {$ref: '#/components/parameters/sowing'}]
+    get:
+      responses:
+        "200": {description: water plan, content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/{farm_id}/tasks/:
+    parameters: [{$ref: '#/components/parameters/farmId'}]
+    get:
+      responses:
+        "200": {description: tasks, content: {application/json: {schema: {type: object, required: [tasks], properties: {tasks: {type: array}}}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/{farm_id}/weather/:
+    parameters: [{$ref: '#/components/parameters/farmId'}]
+    get:
+      responses:
+        "200": {description: forecast, content: {application/json: {schema: {type: object}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "502": {$ref: '#/components/responses/Unavailable'}
+        "503": {$ref: '#/components/responses/Unavailable'}
+  /farmer/api/farms/{farm_id}/activities/:
+    parameters: [{$ref: '#/components/parameters/farmId'}]
+    get:
+      responses:
+        "200":
+          description: log
+          content: {application/json: {schema: {type: object, required: [activities], properties: {activities: {type: array, items: {$ref: '#/components/schemas/Activity'}}}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    post:
+      requestBody:
+        required: true
+        content: {application/json: {schema: {allOf: [{$ref: '#/components/schemas/ActivityIn'}], required: [kind]}}}
+      responses:
+        "201":
+          description: recorded
+          content: {application/json: {schema: {type: object, required: [activity, farm], properties: {activity: {$ref: '#/components/schemas/Activity'}, farm: {$ref: '#/components/schemas/Farm'}}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/farms/{farm_id}/activities/{activity_id}/:
+    parameters: [{$ref: '#/components/parameters/farmId'}, {$ref: '#/components/parameters/activityId'}]
+    patch:
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ActivityIn'}}}
+      responses:
+        "200": {description: corrected, content: {application/json: {schema: {type: object, required: [activity, farm]}}}}
+        "400": {$ref: '#/components/responses/BadRequest'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+    delete:
+      responses:
+        "200": {description: removed, content: {application/json: {schema: {type: object, required: [deleted, farm]}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/drought-grid/:
+    get:
+      responses:
+        "200": {description: grid forecast, content: {application/json: {schema: {type: object, required: [cells]}}}}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+  /farmer/api/drought-now/:
+    get:
+      responses:
+        "200": {description: CDI, content: {application/json: {schema: {type: object, required: [farms]}}}}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "503": {$ref: '#/components/responses/Unavailable'}

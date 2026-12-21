@@ -23,7 +23,7 @@ import time
 import requests
 from django.core.cache import cache
 
-from dashboard.models import ClimateMetrics, Region
+from dashboard.models import Region
 
 logger = logging.getLogger(__name__)
 
@@ -148,48 +148,17 @@ def _daily_humidity(hourly):
 
 
 def _monthly_normals(region_id):
-    """10-year-ish monthly normals from our own observations, cached."""
-    key = f"weather:normals:{region_id}"
-    hit = cache.get(key)
-    if hit is not None:
-        return hit
-
-    from django.db.models import Avg
-    from django.db.models.functions import TruncMonth
-
-    rows = (
-        ClimateMetrics.objects.filter(region_id=region_id)
-        .annotate(month=TruncMonth("measurement_date"))
-        .values("month")
-        .annotate(
-            rain=Avg("rainfall_mm"),
-            tmax=Avg("temperature_max_c"),
-            tmin=Avg("temperature_min_c"),
-        )
-        .order_by("month")
-    )
-
-    buckets = {}
-    for row in rows:
-        month = row.get("month")
-        if month is None:
-            continue
-        bucket = buckets.setdefault(month.month, {"rain": [], "tmax": [], "tmin": []})
-        for field, target in (("rain", "rain"), ("tmax", "tmax"), ("tmin", "tmin")):
-            value = _num(row.get(field))
-            if value is not None:
-                bucket[target].append(value)
-
-    normals = {}
-    for month, bucket in buckets.items():
-        normals[month] = {
-            "rain_mm_month": round(mean(bucket["rain"]), 2) if bucket["rain"] else None,
-            "tmax_c": round(mean(bucket["tmax"]), 1) if bucket["tmax"] else None,
-            "tmin_c": round(mean(bucket["tmin"]), 1) if bucket["tmin"] else None,
-        }
-
-    cache.set(key, normals, NORMALS_CACHE_TTL)
-    return normals
+    """Monthly normals (rain mm/month, mean Tmax / Tmin) of the Ichkeul basin
+    grid, last 30 complete years (services/basin_climate); {} for a region the
+    grid does not cover."""
+    from .basin_climate import covers, normals
+    region = Region.objects.filter(pk=region_id).first()
+    clim = normals() if covers(region) else None
+    if not clim:
+        return {}
+    return {m: {'rain_mm_month': round(v['rain_mean'], 2), 'tmax_c': round(v['tmax'], 1),
+                'tmin_c': round(v['tmin'], 1)}
+            for m, v in clim.items() if isinstance(m, int)}
 
 
 def _climatology(region_id, dates):

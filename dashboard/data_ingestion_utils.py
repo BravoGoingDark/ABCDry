@@ -81,18 +81,25 @@ class DataImporter:
     
     def _calculate_and_save_spi(self, region, measurement_date, rainfall_mm):
         """Calculate SPI-1/3/12 using per-month gamma distributions and save."""
-        from ..prediction_engine.physical_helpers import calculate_spi as calc_spi
+        # One dot: this module sits directly in the dashboard package ('..'
+        # failed with "attempted relative import beyond top-level package",
+        # so every manual climate row with rainfall was refused).
+        from .prediction_engine.physical_helpers import calculate_spi as calc_spi
 
-        all_climate = ClimateMetrics.objects.filter(
+        if isinstance(measurement_date, str):      # JSON / form input
+            measurement_date = datetime.fromisoformat(measurement_date[:10]).date()
+
+        all_climate = list(ClimateMetrics.objects.filter(
             region=region,
             rainfall_mm__isnull=False,
-        ).order_by('measurement_date')
+        ).order_by('measurement_date').values_list('measurement_date', 'rainfall_mm'))
 
-        vals = [float(c.rainfall_mm) for c in all_climate]
+        vals = [float(r) for _d, r in all_climate]
         if len(vals) < 30:
             return
 
-        series = pd.Series(vals, index=[c.measurement_date for c in all_climate])
+        # calculate_spi resamples by month, which needs a DatetimeIndex.
+        series = pd.Series(vals, index=pd.to_datetime([d for d, _r in all_climate]))
 
         spi1_series = calc_spi(series, nmonth=1)
         spi_1 = float(spi1_series.iloc[-1]) if len(spi1_series) and pd.notna(spi1_series.iloc[-1]) else None

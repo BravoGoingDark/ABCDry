@@ -1,0 +1,214 @@
+# 23 targeted rules for this Django + Leaflet code base (run with --config).
+rules:
+  - id: qa-01-csrf-exempt
+    languages: [python]
+    severity: WARNING
+    message: View is exempt from CSRF; make sure it cannot be driven by a browser session cookie.
+    pattern: "@csrf_exempt"
+
+  - id: qa-02-raw-sql-format
+    languages: [python]
+    severity: ERROR
+    message: SQL built with string formatting; use query parameters.
+    pattern-either:
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute("..." % $X, ...)
+      - pattern: $CUR.execute("..." + $X, ...)
+      - pattern: $CUR.execute("...".format(...), ...)
+      - pattern: $M.objects.raw(f"...", ...)
+      - pattern: $M.objects.extra(...)
+      - pattern: RawSQL(f"...", ...)
+
+  - id: qa-03-mark-safe
+    languages: [python]
+    severity: WARNING
+    message: mark_safe/SafeString disables auto-escaping; check the value cannot hold user input.
+    pattern-either:
+      - pattern: mark_safe(...)
+      - pattern: SafeString(...)
+
+  - id: qa-04-template-safe-filter
+    languages: [generic]
+    severity: INFO
+    message: '|safe or autoescape off in a template; check the value cannot hold user input.'
+    paths: {include: ["*.html"]}
+    pattern-either:
+      - pattern: "|safe"
+      - pattern: "{% autoescape off %}"
+
+  - id: qa-05-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: eval/exec on dynamic input.
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: exec($X)
+
+  - id: qa-06-pickle-load
+    languages: [python]
+    severity: WARNING
+    message: Unpickling can run code; only load files the app wrote itself.
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: joblib.load(...)
+      - pattern: torch.load(...)
+
+  - id: qa-07-subprocess-shell
+    languages: [python]
+    severity: ERROR
+    message: subprocess with shell=True.
+    pattern: subprocess.$F(..., shell=True, ...)
+
+  - id: qa-08-requests-no-timeout
+    languages: [python]
+    severity: WARNING
+    message: Outbound HTTP call without a timeout can hang a worker.
+    pattern-either:
+      - patterns:
+          - pattern: requests.$M($URL, ...)
+          - metavariable-regex: {metavariable: $M, regex: ^(get|post|put|patch|delete|head|request)$}
+          - pattern-not: requests.$M(..., timeout=$T, ...)
+      - patterns:
+          - pattern: urlopen($URL, ...)
+          - pattern-not: urlopen(..., timeout=$T, ...)
+
+  - id: qa-09-tls-verify-off
+    languages: [python]
+    severity: ERROR
+    message: TLS certificate verification disabled.
+    pattern: requests.$M(..., verify=False, ...)
+
+  - id: qa-10-hardcoded-secret-key-default
+    languages: [python]
+    severity: WARNING
+    message: SECRET_KEY falls back to a hard-coded value when the environment variable is missing.
+    pattern: SECRET_KEY = os.getenv("...", "...")
+
+  - id: qa-11-debug-default-true
+    languages: [python]
+    severity: WARNING
+    message: DEBUG defaults to True when the environment variable is missing.
+    pattern: DEBUG = os.getenv("DEBUG", "True") == "True"
+
+  - id: qa-12-open-redirect
+    languages: [python]
+    severity: WARNING
+    message: Redirect target taken from the request without url_has_allowed_host_and_scheme().
+    patterns:
+      - pattern-either:
+          - pattern: redirect(request.GET.get(...))
+          - pattern: redirect(request.POST.get(...))
+          - pattern: HttpResponseRedirect(request.GET.get(...))
+          - pattern: |
+              $N = request.$D.get(...)
+              ...
+              return redirect($N)
+      - pattern-not-inside: |
+          if url_has_allowed_host_and_scheme(...):
+            ...
+
+  - id: qa-13-user-controlled-path
+    languages: [python]
+    severity: WARNING
+    message: File path built from request data.
+    pattern-either:
+      - pattern: open(<... request.$D ...>, ...)
+      - pattern: os.path.join(..., <... request.$D ...>, ...)
+      - pattern: Path(<... request.$D ...>)
+
+  - id: qa-14-ssrf-url-from-request
+    languages: [python]
+    severity: ERROR
+    message: Outbound URL built from request data (SSRF).
+    pattern-either:
+      - pattern: requests.$M(<... request.$D ...>, ...)
+      - pattern: urlopen(<... request.$D ...>, ...)
+
+  - id: qa-15-bare-except-pass
+    languages: [python]
+    severity: INFO
+    message: Exception swallowed silently.
+    pattern-either:
+      - pattern: |
+          try:
+            ...
+          except:
+            pass
+      - pattern: |
+          try:
+            ...
+          except Exception:
+            pass
+
+  - id: qa-16-exception-detail-to-client
+    languages: [python]
+    severity: WARNING
+    message: Exception text returned to the client may leak internals.
+    patterns:
+      - pattern-inside: |
+          try:
+            ...
+          except $E as $X:
+            ...
+      - pattern: 'JsonResponse({..., $K: <... $X ...>, ...}, ...)'
+
+  - id: qa-17-yaml-unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: yaml.load without SafeLoader.
+    patterns:
+      - pattern: yaml.load(...)
+      - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+
+  - id: qa-18-weak-hash-for-security
+    languages: [python]
+    severity: INFO
+    message: md5/sha1 used; fine for cache keys, not for anything security-related.
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+
+  - id: qa-19-insecure-random-token
+    languages: [python]
+    severity: WARNING
+    message: random module used where a token or password may be generated; use secrets.
+    patterns:
+      - pattern-either:
+          - pattern: random.choice(...)
+          - pattern: random.randint(...)
+      - pattern-inside: |
+          def $F(...):
+            ...
+      - metavariable-regex: {metavariable: $F, regex: (?i).*(token|password|secret|key|otp).*}
+
+  - id: qa-20-allow-all-cors
+    languages: [python]
+    severity: ERROR
+    message: CORS allows every origin.
+    pattern-either:
+      - pattern: CORS_ALLOW_ALL_ORIGINS = True
+      - pattern: CORS_ORIGIN_ALLOW_ALL = True
+
+  - id: qa-21-js-innerhtml-template
+    languages: [javascript]
+    severity: WARNING
+    message: innerHTML set from a template literal; escape interpolated values.
+    pattern-either:
+      - pattern: $E.innerHTML = `...${$X}...`
+      - pattern: $E.insertAdjacentHTML($P, `...${$X}...`)
+
+  - id: qa-22-js-eval
+    languages: [javascript]
+    severity: ERROR
+    message: eval / new Function on dynamic input.
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: new Function(...)
+
+  - id: qa-23-assert-for-validation
+    languages: [python]
+    severity: INFO
+    message: assert used outside tests; it is stripped under python -O.
+    paths: {exclude: ["tests.py", "test_*.py", "tests/"]}
+    pattern: assert $X

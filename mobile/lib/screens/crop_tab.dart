@@ -289,11 +289,25 @@ class CropPlanView extends StatelessWidget {
             Text(t('seasonTotal'), style: const TextStyle(fontSize: 12, color: kSubtle)),
             const SizedBox(height: 4),
             Wrap(spacing: 8, runSpacing: 6, children: [
+              // The website's nutrient tiles: element in bold dark green, the
+              // amount after it, on the mint the site uses for good news.
               for (final k in totals.keys)
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  backgroundColor: kMint,
-                  label: Text('$k ${range(totals[k])} ${t('kgHa')}', style: const TextStyle(fontSize: 12)),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: kMint,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0x592D6A4F)),
+                  ),
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '$k ', style: hl(13.5, weight: FontWeight.w800, color: kPrimary)),
+                      TextSpan(
+                        text: '${range(totals[k])} ${t('kgHa')}',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kLeaf),
+                      ),
+                    ]),
+                  ),
                 ),
             ]),
           ],

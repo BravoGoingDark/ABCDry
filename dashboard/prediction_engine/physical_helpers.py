@@ -3,14 +3,51 @@ import pandas as pd
 from scipy import stats as scipy_stats
 
 
-def calculate_field_capacity(sand_pct, clay_pct, silt_pct, organic_matter_pct):
-    """Saxton & Rawls pedotransfer function. Returns Field Capacity (% volume)."""
-    return 20.0 + (0.3 * clay_pct) + (0.1 * silt_pct) - (0.05 * sand_pct)
+OM_MAX_PCT = 8.0   # Saxton & Rawls (2006) fitted OM up to 8 % w; beyond it the equations extrapolate
 
 
-def calculate_wilting_point(sand_pct, clay_pct, silt_pct):
-    """Saxton & Rawls pedotransfer function. Returns Wilting Point (% volume)."""
-    return 8.0 + (0.2 * clay_pct) + (0.05 * silt_pct) - (0.03 * sand_pct)
+def _saxton_rawls_inputs(sand_pct, clay_pct, silt_pct, organic_matter_pct):
+    """Sand and clay as fractions of the mineral fine earth (normalised so that
+    sand + silt + clay = 1) and organic matter in % by weight, clamped to the
+    range the equations were fitted on."""
+    total = float(sand_pct or 0) + float(clay_pct or 0) + float(silt_pct or 0)
+    if total <= 0:
+        raise ValueError('Soil texture needs sand, silt and clay percentages.')
+    s = float(sand_pct or 0) / total
+    c = float(clay_pct or 0) / total
+    om = min(max(float(organic_matter_pct or 0), 0.0), OM_MAX_PCT)
+    return s, c, om
+
+
+def calculate_field_capacity(sand_pct, clay_pct, silt_pct, organic_matter_pct=0.0):
+    """Water content at -33 kPa (field capacity), % by volume.
+
+    Saxton, K.E. & Rawls, W.J. (2006). Soil water characteristic estimates by
+    texture and organic matter for hydrologic solutions. SSSAJ 70:1569-1578,
+    Table 1, Eq. 2. Silt enters through the normalisation of sand and clay.
+    Gives ~30 % for a loam, ~10 % for a sand, ~42 % for a clay (their Table 3).
+    """
+    s, c, om = _saxton_rawls_inputs(sand_pct, clay_pct, silt_pct, organic_matter_pct)
+    t = (-0.251 * s + 0.195 * c + 0.011 * om + 0.006 * s * om - 0.027 * c * om
+         + 0.452 * s * c + 0.299)
+    theta = t + (1.283 * t ** 2 - 0.374 * t - 0.015)
+    return round(theta * 100.0, 2)
+
+
+def calculate_wilting_point(sand_pct, clay_pct, silt_pct, organic_matter_pct=0.0):
+    """Water content at -1500 kPa (permanent wilting point), % by volume.
+
+    Saxton & Rawls (2006), Table 1, Eq. 1. Gives ~14 % for a loam, ~5 % for a
+    sand, ~30 % for a clay.
+    """
+    s, c, om = _saxton_rawls_inputs(sand_pct, clay_pct, silt_pct, organic_matter_pct)
+    t = (-0.024 * s + 0.487 * c + 0.006 * om + 0.005 * s * om - 0.013 * c * om
+         + 0.068 * s * c + 0.031)
+    theta = t + (0.14 * t - 0.02)
+    # With no clay and no organic matter the fit drops below zero (-1.2 % for
+    # pure sand), which would make the available water larger than the field
+    # capacity itself. Water content cannot be negative.
+    return round(max(theta, 0.0) * 100.0, 2)
 
 
 def calculate_available_water_capacity(fc_pct, wp_pct, root_depth_mm):
@@ -18,17 +55,72 @@ def calculate_available_water_capacity(fc_pct, wp_pct, root_depth_mm):
     return (fc_pct - wp_pct) / 100 * root_depth_mm
 
 
-def calculate_et0(temp_mean_c, wind_speed_ms, solar_radiation_wm2, humidity_pct):
-    """Penman-Monteith FAO-56 approximation. Returns ET0 in mm/day."""
-    es = 0.6108 * np.exp(17.27 * temp_mean_c / (temp_mean_c + 237.3))
-    ea = es * (humidity_pct / 100)
-    vpd = es - ea
-    delta = 4098 * es / (temp_mean_c + 237.3) ** 2
-    psychrometric = 0.000665 * 101.3
-    rn = solar_radiation_wm2 * 0.0864
-    wind_factor = 0.26 * (1 + 0.54 * wind_speed_ms)
-    et0 = (0.408 * delta * rn + psychrometric * wind_factor * vpd) / (delta + psychrometric)
-    return max(0, round(et0, 2))
+ASSUMED_REL_SHORTWAVE = 0.75   # Rs/Rso used for net longwave when date or latitude is unknown
+
+
+def calculate_et0(temp_mean_c, wind_speed_ms, solar_radiation_wm2, humidity_pct, *,
+                  lat_deg=None, doy=None, tmax_c=None, tmin_c=None,
+                  elevation_m=0.0, wind_height_m=2.0):
+    """FAO-56 Penman-Monteith reference ET0 (Allen et al. 1998, Eq. 6), mm/day.
+
+    Net radiation is derived from incoming shortwave (albedo 0.23, Eq. 38)
+    minus net longwave (Eq. 39). When latitude and day of year are given, the
+    cloudiness term uses the clear-sky radiation Rso (Eq. 37); otherwise Rs/Rso
+    is taken as ASSUMED_REL_SHORTWAVE. With Tmax and Tmin given, the vapour
+    pressure and longwave terms use them as FAO-56 requires (Eq. 12); with the
+    mean temperature only, es is slightly underestimated.
+
+    wind_height_m is the height of the wind measurement: 10 for ERA5 and most
+    weather APIs, 2 for an agro-meteorological station (Eq. 47).
+
+    Returns NaN when temperature, humidity or radiation is missing: an ET0
+    made up from a zero humidity or zero radiation is worse than none.
+    """
+    def missing(v):
+        return v is None or (isinstance(v, float) and np.isnan(v))
+
+    if missing(humidity_pct) or missing(solar_radiation_wm2) or (
+            missing(temp_mean_c) and (missing(tmax_c) or missing(tmin_c))):
+        return float('nan')
+    solar_mj = float(solar_radiation_wm2) * 0.0864
+    if lat_deg is not None and doy is not None and not missing(tmax_c) and not missing(tmin_c):
+        return round(fao56_et0(float(tmax_c), float(tmin_c), solar_mj, float(humidity_pct),
+                               float(wind_speed_ms or 0.0), float(lat_deg), int(doy),
+                               elevation_m=float(elevation_m or 0.0),
+                               wind_height_m=float(wind_height_m)), 2)
+
+    def svp(t):
+        return 0.6108 * np.exp(17.27 * t / (t + 237.3))
+
+    have_range = not missing(tmax_c) and not missing(tmin_c)
+    tmean = (float(tmax_c) + float(tmin_c)) / 2.0 if missing(temp_mean_c) else float(temp_mean_c)
+    es = (svp(float(tmax_c)) + svp(float(tmin_c))) / 2.0 if have_range else svp(tmean)
+    ea = es * float(humidity_pct) / 100.0
+    delta = 4098 * svp(tmean) / (tmean + 237.3) ** 2
+    pressure = 101.3 * ((293 - 0.0065 * float(elevation_m or 0.0)) / 293) ** 5.26
+    gamma = 0.000665 * pressure
+    u = float(wind_speed_ms or 0.0)
+    u2 = u * 4.87 / np.log(67.8 * wind_height_m - 5.42) if wind_height_m != 2 else u
+
+    if lat_deg is not None and doy is not None:
+        lat = np.radians(float(lat_deg))
+        dr = 1 + 0.033 * np.cos(2 * np.pi * int(doy) / 365)
+        decl = 0.409 * np.sin(2 * np.pi * int(doy) / 365 - 1.39)
+        ws = np.arccos(np.clip(-np.tan(lat) * np.tan(decl), -1, 1))
+        ra = 24 * 60 / np.pi * 0.0820 * dr * (
+            ws * np.sin(lat) * np.sin(decl) + np.cos(lat) * np.cos(decl) * np.sin(ws))
+        rso = (0.75 + 2e-5 * float(elevation_m or 0.0)) * ra
+        rel_sw = min(solar_mj / rso, 1.0) if rso > 0 else ASSUMED_REL_SHORTWAVE
+    else:
+        rel_sw = ASSUMED_REL_SHORTWAVE
+    tk4 = (((float(tmax_c) + 273.16) ** 4 + (float(tmin_c) + 273.16) ** 4) / 2
+           if have_range else (tmean + 273.16) ** 4)
+    rnl = 4.903e-9 * tk4 * (0.34 - 0.14 * np.sqrt(max(ea, 0.0))) * (1.35 * rel_sw - 0.35)
+    rn = (1 - 0.23) * solar_mj - rnl
+
+    et0 = (0.408 * delta * rn + gamma * 900 / (tmean + 273) * u2 * (es - ea)) \
+        / (delta + gamma * (1 + 0.34 * u2))
+    return max(0.0, round(float(et0), 2))
 
 
 def fao56_et0(tmax_c, tmin_c, solar_mjm2day, rh_mean_pct, wind_ms, lat_deg, doy,
@@ -70,38 +162,6 @@ def fao56_et0(tmax_c, tmin_c, solar_mjm2day, rh_mean_pct, wind_ms, lat_deg, doy,
     return max(0.0, float(et0))
 
 
-def get_crop_coefficient(crop_type, days_since_planting, total_growth_days):
-    """FAO-56 Kc lookup based on crop type and growth stage."""
-    kc_table = {
-        'wheat': {'initial': 0.4, 'mid': 1.1, 'late': 0.4},
-        'maize': {'initial': 0.3, 'mid': 1.2, 'late': 0.5},
-        'barley': {'initial': 0.35, 'mid': 1.05, 'late': 0.35},
-        'olive': {'initial': 0.5, 'mid': 0.65, 'late': 0.55},
-    }
-    stages = kc_table.get(crop_type.lower(), {'initial': 0.5, 'mid': 1.0, 'late': 0.5})
-
-    if days_since_planting < 0.3 * total_growth_days:
-        return stages['initial']
-    if days_since_planting < 0.7 * total_growth_days:
-        return stages['mid']
-    return stages['late']
-
-
-def calculate_etc(et0, kc):
-    """Crop evapotranspiration in mm/day."""
-    return et0 * kc
-
-
-def update_soil_water(previous_mm, rainfall_mm, irrigation_mm, etc_mm, runoff_mm=0, awc_mm=None):
-    """Daily water balance. Returns new soil water in mm, cannot go below 0
-    or above available_water_capacity_mm (excess becomes deep percolation)."""
-    new = previous_mm + rainfall_mm + irrigation_mm - etc_mm - runoff_mm
-    new = max(0, new)
-    if awc_mm is not None:
-        new = min(new, awc_mm)
-    return new
-
-
 def _calc_prob_zero(samples):
     samples = np.sort(samples[~np.isnan(samples)])
     n = len(samples)
@@ -134,35 +194,6 @@ def _fit_monthly_gamma(monthly_values):
             pass
         params[month] = (alpha, loc, beta, prob_zero)
     return params
-
-
-def spi_at(rainfall_series, end_date, days=90, max_years=30, min_years=10):
-    """SPI of the `days`-day rainfall total ending on `end_date` (SPI-3 for 90).
-
-    The window is compared with the same calendar window in each earlier
-    year (up to `max_years`) through the usual gamma fit with a zero-rain
-    probability. Unlike the calendar-month SPI above, a date in the middle of
-    a month is not judged on a part-filled month, which would always look dry.
-    Returns None without enough complete earlier windows.
-    """
-    s = rainfall_series.sort_index()
-    end = pd.Timestamp(end_date).normalize()
-
-    def window_total(e):
-        w = s[(s.index > e - pd.Timedelta(days=days)) & (s.index <= e)]
-        return float(w.sum()) if len(w) >= days * 0.9 else None   # tolerate a few missing days
-
-    current = window_total(end)
-    if current is None:
-        return None
-    past = [window_total(end - pd.DateOffset(years=k)) for k in range(1, max_years + 1)]
-    past = np.array([v for v in past if v is not None])
-    if len(past) < min_years:
-        return None
-    alpha, _, beta, q = _fit_monthly_gamma({1: list(past)})[1]
-    g = scipy_stats.gamma.cdf(current, alpha, scale=beta) if current > 0 else 0.0
-    h = q + (1 - q) * g
-    return float(scipy_stats.norm.ppf(np.clip(h, 1e-6, 1 - 1e-6)))
 
 
 def calculate_spi(rainfall_series, nmonth=1):
@@ -229,162 +260,3 @@ def calculate_vci(current_ndvi, historical_ndvi_list):
         return 100
     vci = (current_ndvi - ndvi_min) / (ndvi_max - ndvi_min) * 100
     return round(max(0, min(100, vci)), 1)
-
-
-# ------------------------------------------------------------------ #
-# SPEI – Standardized Precipitation Evapotranspiration Index
-# Vicente-Serrano et al. (2010) – log-logistic on water balance
-# ------------------------------------------------------------------ #
-
-def _fit_monthly_loglogistic(monthly_values):
-    """Fit 3-parameter log-logistic per calendar month using probability
-    weighted moments (PWM), following Vicente-Serrano et al. (2010).
-
-    NOTE: a scipy ``fisk.fit(vals, floc=0)`` fit is WRONG here because it
-    constrains the distribution to positive support, while the water
-    balance D = P - ET0 is negative in most months of semi-arid climates.
-    The PWM estimator below handles negative values natively.
-
-    Returns dict of month -> {'alpha', 'beta', 'gamma'} parameters,
-    or None if the month has too few observations or the fit degenerates.
-    """
-    from scipy.special import gamma as _gamma
-    params = {}
-    for month in range(1, 13):
-        vals = monthly_values.get(month, [])
-        vals = np.array([v for v in vals if not np.isnan(v)], dtype=float)
-        if len(vals) < 5:
-            params[month] = None
-            continue
-        try:
-            vals_sorted = np.sort(vals)
-            n = len(vals_sorted)
-            F = (np.arange(1, n + 1) - 0.35) / n  # Hosking plotting positions
-            w0 = float(np.mean(vals_sorted))
-            w1 = float(np.mean((1.0 - F) * vals_sorted))
-            w2 = float(np.mean((1.0 - F) ** 2 * vals_sorted))
-            denom = 3.0 * w2 - w0
-            if abs(denom) < 1e-12:
-                params[month] = None
-                continue
-            # L-moment ratio -> shape: r = 2*beta / (3*beta - 1)
-            r = (2.0 * w1 - w0) / denom
-            if abs(3.0 * r - 2.0) < 1e-12:
-                params[month] = None
-                continue
-            beta = r / (3.0 * r - 2.0)
-            if not np.isfinite(beta) or beta <= 1.0:
-                params[month] = None
-                continue
-            g1 = _gamma(1.0 + 1.0 / beta)
-            g2 = _gamma(1.0 - 1.0 / beta)
-            if g2 == 0 or not np.isfinite(g1 * g2):
-                params[month] = None
-                continue
-            l2 = w0 - 2.0 * w1  # second L-moment (always > 0)
-            if l2 <= 0:
-                params[month] = None
-                continue
-            alpha = beta * l2 / (g1 * g2)
-            if alpha <= 0 or not np.isfinite(alpha):
-                params[month] = None
-                continue
-            gamma_p = w0 - beta * l2
-            params[month] = {'alpha': float(alpha), 'beta': float(beta),
-                             'gamma': float(gamma_p)}
-        except Exception:
-            params[month] = None
-    return params
-
-
-def _spei_from_cdf(cdf_val):
-    """Transform log-logistic CDF to standard normal (SPEI).
-
-    Uses the Abramowitz & Stegun rational approximation (Eq. 26.2.23)
-    from Vicente-Serrano et al. (2010).
-    """
-    if cdf_val <= 1e-15:
-        return -3.29
-    if cdf_val >= 1 - 1e-15:
-        return 3.29
-    if cdf_val <= 0.5:
-        w = np.sqrt(-2.0 * np.log(cdf_val))
-        c0, c1, c2 = 2.515517, 0.802853, 0.010328
-        d1, d2, d3 = 1.432788, 0.189269, 0.001308
-        spei = -(w - (c0 + c1 * w + c2 * w**2) /
-                 (1.0 + d1 * w + d2 * w**2 + d3 * w**3))
-    else:
-        w = np.sqrt(-2.0 * np.log(1.0 - cdf_val))
-        c0, c1, c2 = 2.515517, 0.802853, 0.010328
-        d1, d2, d3 = 1.432788, 0.189269, 0.001308
-        spei = w - (c0 + c1 * w + c2 * w**2) / \
-            (1.0 + d1 * w + d2 * w**2 + d3 * w**3)
-    return round(max(-3.29, min(3.29, float(spei))), 2)
-
-
-def calculate_spei(precipitation_series, et0_series, nmonth=3):
-    """Standardized Precipitation Evapotranspiration Index.
-
-    Uses the log-logistic distribution on accumulated water balance
-    (Precipitation − ET0), following Vicente-Serrano et al. (2010).
-
-    Parameters
-    ----------
-    precipitation_series : pd.Series
-        Daily rainfall (mm/day) with DatetimeIndex.
-    et0_series : pd.Series
-        Daily reference evapotranspiration (mm/day) with DatetimeIndex.
-        Series must share the same DatetimeIndex.
-    nmonth : int
-        Accumulation period in months (3, 6, or 12).  Default 3.
-
-    Returns
-    -------
-    pd.Series
-        Daily-indexed SPEI values (each day carries its month's SPEI).
-    """
-    if not isinstance(precipitation_series, pd.Series) or len(precipitation_series) < 60:
-        return pd.Series(dtype=float)
-    if et0_series is None or et0_series.empty:
-        return pd.Series(dtype=float)
-
-    # Ensure both series are float
-    precip = precipitation_series.astype(float).copy()
-    et0 = et0_series.astype(float).reindex(precip.index, fill_value=0.0).copy()
-
-    # Monthly water balance: P_month − ET0_month
-    monthly_p = precip.resample('ME').sum()
-    monthly_e = et0.resample('ME').sum()
-    monthly_d = monthly_p - monthly_e
-
-    # Accumulate over nmonth calendar months
-    roll_d = monthly_d.rolling(window=nmonth, min_periods=nmonth).sum()
-
-    # Group accumulated values by calendar month and fit log-logistic
-    acc_monthly_vals = {}
-    for date, val in roll_d.items():
-        if pd.notna(val):
-            acc_monthly_vals.setdefault(date.month, []).append(float(val))
-    month_params = _fit_monthly_loglogistic(acc_monthly_vals)
-
-    # SPEI for each month
-    month_spei = {}
-    for date, val in roll_d.items():
-        if pd.isna(val):
-            continue
-        params = month_params.get(date.month)
-        if params is None:
-            continue
-        # Analytic log-logistic CDF: F(x) = 1 / (1 + (alpha / (x - gamma))^beta)
-        x = float(val) - params['gamma']
-        if x <= 0:
-            cdf = 0.0
-        else:
-            cdf = 1.0 / (1.0 + (params['alpha'] / x) ** params['beta'])
-        month_spei[(date.year, date.month)] = _spei_from_cdf(cdf)
-
-    # Broadcast back to daily index
-    values = [month_spei.get((d.year, d.month), np.nan) for d in precip.index]
-    result = pd.Series(values, index=precip.index, dtype='float64')
-    result.name = f'SPEI-{nmonth}'
-    return result
