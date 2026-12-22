@@ -37,16 +37,20 @@ def _marker_set(value):
         cur.execute(f"INSERT INTO {MARKER} (k, v) VALUES ('seed', %s)", [value])
 
 
-def run(stdout=None, style=None):
-    """Load the seed if this database has not got this version. Returns a status."""
+def run(force=False):
+    """Load the seed if this database has not got this version (or if the marker
+    says so but the forecast / grid tables are empty). Returns a status."""
     from dashboard.models import (
         CropType, DataImportLog, DroughtGridForecast, GridCellClimate,
         IrrigationMethod, ObservationYear, Region, Sensor)
     if not os.path.exists(SEED):
         return 'no seed file'
     digest = seed_hash()[:64]
-    if _marker_get() == digest:
-        return 'already loaded'
+    if not force and _marker_get() == digest:
+        # Trust the marker only while the data it vouches for is really there.
+        if (Region.objects.exists() and DroughtGridForecast.objects.exists()
+                and GridCellClimate.objects.exists()):
+            return 'already loaded'
     # Reference data only. Deleting regions never deletes farms (SET_NULL).
     for model in (GridCellClimate, DataImportLog, DroughtGridForecast, Sensor,
                   Region, ObservationYear, CropType, IrrigationMethod):
@@ -65,5 +69,9 @@ def run(stdout=None, style=None):
 class Command(BaseCommand):
     help = 'Load data/render_seed.json.gz once per version (never touches users).'
 
+    def add_arguments(self, parser):
+        parser.add_argument('--force', action='store_true',
+                            help='Reload even if the marker matches.')
+
     def handle(self, *args, **options):
-        self.stdout.write(f'seed_render_data: {run()}.')
+        self.stdout.write(f'seed_render_data: {run(force=options["force"])}.')

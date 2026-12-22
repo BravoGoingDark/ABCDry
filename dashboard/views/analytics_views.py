@@ -74,17 +74,16 @@ def live_metrics_api(request):
     except ValueError:
         return JsonResponse({"error": "Invalid coordinates"}, status=400)
 
-    api_url = (
-        "https://api.open-meteo.com/v1/forecast"
-        f"?latitude={lat}&longitude={lon}"
-        "&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m"
-        "&timezone=auto"
-    )
-
+    from ..services.weather_forecast import open_meteo_get
+    params = {
+        "latitude": lat, "longitude": lon, "timezone": "auto",
+        "current": "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,"
+                   "wind_gusts_10m,wind_direction_10m",
+    }
     try:
-        with urlopen(api_url, timeout=10) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except URLError:
+        payload = open_meteo_get(params)  # retries once; logs the real error
+    except Exception as exc:
+        logger.warning("live metrics: Open-Meteo failed at (%s, %s): %r", lat, lon, exc)
         return JsonResponse({"error": "Unable to fetch live metrics"}, status=502)
 
     current = payload.get("current", {})
