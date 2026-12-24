@@ -73,3 +73,6 @@ docs/*.docx
 scripts/brain_report.txt
 graphify-out/converted/
 .ruff_cache/
+
+# SEAS5 hindcast downloads (regenerate with scripts/seas5_download.py)
+data/seas5_hindcast/

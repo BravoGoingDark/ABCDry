@@ -645,11 +645,17 @@ def scenario_arrays(df):
             'params': params, 'spei': {k: grid(f'spei{k}') for k in SCALES}}
 
 
-def scenario_ensemble(arr, t):
+def scenario_ensemble(arr, t, seas=None, mix=False):
     """SPEI of every scale and lead if the months after index t repeated each past year.
 
     Only data at or before t is used: a member is 12 consecutive recorded
     months that END no later than t. Returns None when history is too short.
+
+    `seas` (optional, experiment): bias-corrected seasonal-forecast rain
+    [cell, member, n_lead] in mm for leads 1..n_lead. Each member then takes its
+    rain from the forecast for those leads and from a past year after them (and
+    that past year's ET0 throughout). With `mix=True` the forecast members are
+    added to the past-year members instead of replacing them.
     """
     P, PET, moys = arr['P'], arr['PET'], arr['moys']
     n = max(LEADS)
@@ -665,6 +671,16 @@ def scenario_ensemble(arr, t):
     starts, fP, fPET = starts[good], fP[:, good], fPET[:, good]
     if len(starts) < 10:
         return None
+    if seas is not None:
+        ns, nm = seas.shape[2], seas.shape[1]
+        j = np.arange(nm) % len(starts)                 # past year giving each member's later months and ET0
+        sP = np.concatenate([seas, fP[:, j, ns:]], axis=2)
+        sPET = fPET[:, j]
+        if mix:
+            fP, fPET = np.concatenate([fP, sP], axis=1), np.concatenate([fPET, sPET], axis=1)
+            starts = np.concatenate([starts, starts[j]])
+        else:
+            fP, fPET, starts = sP, sPET, starts[j]
     lo = max(0, t - 12 * SCENARIO_PET_YEARS + 1)
     recent_m, recent = moys[lo:t + 1], PET[:, lo:t + 1]
     pet_now = np.stack([np.nanmean(recent[:, recent_m == m], axis=1) for m in lead_moy], axis=1)   # [cell, lead]
