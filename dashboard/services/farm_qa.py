@@ -390,15 +390,26 @@ def _irrigation_or_reason(data):
 # One answer per topic
 # ------------------------------------------------------------------ #
 
+_HECTARE_WORDS = {nlu.normalize_text(w) for w in ('hectare', 'hectares', 'ha', 'par hectare', 'هكتار', 'للهكتار')}
+
+
+def _asks_per_hectare(q):
+    tokens = set(nlu.normalize_text(q or '').split())
+    return bool(tokens & _HECTARE_WORDS) or 'ha' in tokens
+
+
 def a_next_watering(data, q):
     ir, why_not = _irrigation_or_reason(data)
     if why_not:
         return why_not
     st, nxt = ir['now'], ir.get('next')
     out = []
+    per_ha = _asks_per_hectare(q)
     if not nxt:
         out.append(_('No watering is needed in the next 16 days: the water in the soil ({pct}% of what '
                      'the roots can use) and the expected rain cover the crop.').format(pct=n(st['available_pct'], 0)))
+        if per_ha:
+            out.append(_('So nothing needs to be given per hectare for now.'))
         return out
     lead = (_('Next watering: {when} ({date}).') if ir.get('irrigated') else
             _('Your farm is marked as rain only. If you can irrigate, a supplementary watering is due '
@@ -406,6 +417,9 @@ def a_next_watering(data, q):
     out.append(lead.format(when=when(nxt['date'], data.today), date=d(nxt['date'])))
     out.append(_('Give {mm} mm (= {mm} litres per m²), that is {m3} m³ for your {area} ha.').format(
         mm=n(nxt['gross_mm']), m3=n(nxt['m3_farm'], 0), area=n(data.area, 2)))
+    if per_ha:
+        out.append(_('That is {m3ha} m³ per hectare (1 mm = 10 m³ per hectare).').format(
+            m3ha=n(nxt['gross_mm'] * 10, 0)))
     if nxt.get('hours') is not None:
         out.append(_('Run the pump about {h} h.').format(h=n(nxt['hours'])))
         out += _pump_reality(nxt['hours'], ir.get('flow_m3h'))

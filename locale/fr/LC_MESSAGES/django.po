@@ -4375,6 +4375,12 @@ msgstr "Nom d’utilisateur ou mot de passe incorrect."
 msgid "Too many failed sign-ins. Try again in 15 minutes."
 msgstr "Trop d’échecs de connexion. Réessayez dans 15 minutes."
 
+msgid "That is {m3ha} m³ per hectare (1 mm = 10 m³ per hectare)."
+msgstr "Soit {m3ha} m³ par hectare (1 mm = 10 m³ par hectare)."
+
+msgid "So nothing needs to be given per hectare for now."
+msgstr "Il n’y a donc rien à apporter par hectare pour le moment."
+
 msgid ""
 "Ping: __LAT__, __LNG__ | Wind: __WS__ km/h | Temp: __T__°C | Humidity: "
 "__H__%% | Rain: __R__ mm"

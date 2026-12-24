@@ -3306,5 +3306,100 @@ def setUpModule():
     _region_weather.start()
 
 
+class AssistantRobustnessTests(TestCase):
+    """The assistant answers every input; malformed ones never raise or return a 500."""
+
+    def ask(self, question, **kw):
+        from .services.assistant_brain import answer_question
+        return answer_question(question, use_llm=False, **kw)
+
+    def test_malformed_arguments_do_not_crash(self):
+        for kw in ({'region_id': 'abc'}, {'region_id': [1]}, {'region_id': {'a': 1}}, {'region_id': -4},
+                   {'region_id': 10 ** 12}, {'crop': 5}, {'crop': ['wheat']}, {'lang': ['en']}, {'lang': None},
+                   {'lang': 'xx'}, {'history': 'x'}, {'history': [None, 1]},
+                   {'history': [{'role': 'user', 'content': 5}]}, {'conversation': 'x'}, {'conversation': []},
+                   {'conversation': {'farm_topics': 5}}):
+            result = self.ask('Is drought expected next month?', **kw)
+            self.assertTrue(result['answer'].strip(), kw)
+
+    def test_non_text_and_huge_questions(self):
+        for question in (None, 5, ['a'], {'a': 1}, True, '', '   ', '\x00', 'x' * 100000, 'word ' * 3000):
+            result = self.ask(question)
+            self.assertTrue(result['answer'].strip(), repr(question)[:30])
+
+    def test_small_talk_is_not_out_of_scope(self):
+        self.assertEqual(self.ask('thanks')['intent'], 'thanks')
+        self.assertEqual(self.ask('merci', lang='fr')['intent'], 'thanks')
+        self.assertEqual(self.ask('شكرا')['intent'], 'thanks')
+        self.assertEqual(self.ask('help')['intent'], 'help')
+        self.assertEqual(self.ask('bye')['intent'], 'goodbye')
+
+    def test_far_future_year_is_refused_honestly(self):
+        result = self.ask('What will the weather be in 2050?')
+        self.assertEqual(result['intent'], 'out_of_horizon')
+        self.assertIn("can't forecast that far", result['answer'])
+
+    def test_pipeline_failure_becomes_a_polite_answer(self):
+        with mock.patch('dashboard.services.assistant_brain._answer_question', side_effect=RuntimeError('boom')):
+            result = self.ask('When should I irrigate?')
+        self.assertEqual(result['intent'], 'error')
+        self.assertNotIn('boom', result['answer'])
+
+    def test_chat_endpoint_rejects_bad_payloads_without_a_500(self):
+        from django.contrib.auth.models import AnonymousUser
+        from .views.prediction_views import assistant_chat_api
+        factory = RequestFactory()
+        for body, status in (('{not json', 400), ('[]', 400), ('"x"', 400), ('{"question": 5}', 400),
+                             ('{"question": ["a"]}', 400), ('{"question": "hi", "lang": ["en"]}', 200),
+                             ('{"question": "hi", "region_id": "abc", "history": "x", "conversation": "y"}', 200)):
+            request = factory.post('/assistant/chat/', data=body, content_type='application/json')
+            request.user, request.LANGUAGE_CODE = AnonymousUser(), 'en'
+            self.assertEqual(assistant_chat_api(request).status_code, status, body)
+
+
+class AssistantScopeNoteTests(TestCase):
+    """The assistant says what its answer is about when that differs from the question."""
+
+    def farm(self):
+        from types import SimpleNamespace
+        region = Region.objects.create(name='Noteland', latitude=37.0, longitude=10.0)
+        return SimpleNamespace(crop='barley', region_id=region.id, region=region)
+
+    def test_leaf_symptoms_get_a_checklist_in_every_language(self):
+        from .services.assistant_brain import answer_question
+        for question, lang, word in (('my wheat has yellow leaves', 'en', 'nitrogen'),
+                                     ('feuilles jaunes', 'fr', 'azote'), ('اوراق صفراء', 'ar', 'النيتروجين')):
+            result = answer_question(question, lang=lang, use_llm=False)
+            self.assertEqual(result['intent'], 'symptoms', question)
+            self.assertIn(word, result['answer'])
+
+    def test_other_crop_and_unknown_place_are_named(self):
+        from .services.assistant_brain import _scope_notes
+        farm = self.farm()
+        payload = {'intent': 'drought_status', 'region': farm.region.name}
+        notes = _scope_notes('how much water does wheat need?', 'en', farm, dict(payload, intent='farm:next_watering'), [])
+        self.assertTrue(any('your farm grows barley' in note for note in notes))
+        notes = _scope_notes('drought in Atlantis', 'en', farm, payload, [])
+        self.assertTrue(any('Atlantis' in note and 'Noteland' in note for note in notes))
+
+    def test_no_note_for_months_regions_or_the_farm_crop(self):
+        from .services.assistant_brain import _scope_notes
+        farm = self.farm()
+        payload = {'intent': 'drought_status', 'region': farm.region.name}
+        for question in ('drought in January', 'drought in Noteland', 'how much water does barley need?'):
+            self.assertEqual(_scope_notes(question, 'en', farm, payload, [farm.region.name]), [], question)
+
+    def test_region_cannot_answer_tomorrow(self):
+        from .services.assistant_brain import _scope_notes
+        notes = _scope_notes('Will it rain tomorrow?', 'en', None, {'intent': 'rainfall', 'region': 'Ichkeul'}, [])
+        self.assertTrue(any('day-by-day' in note for note in notes))
+
+    def test_per_hectare_question_is_recognised(self):
+        from .services.farm_qa import _asks_per_hectare
+        self.assertTrue(_asks_per_hectare('how much water per hectare?'))
+        self.assertTrue(_asks_per_hectare('combien d’eau par hectare ?'))
+        self.assertFalse(_asks_per_hectare('how much water do I need?'))
+
+
 def tearDownModule():
     _region_weather.stop()

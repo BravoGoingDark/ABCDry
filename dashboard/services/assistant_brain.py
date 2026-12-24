@@ -1737,18 +1737,125 @@ def _min_relevance(context):
     return float(getattr(settings, 'ASSISTANT_MIN_RELEVANCE_LEXICAL', 0.25))
 
 
-def _out_of_scope(lang, region_name=None, reason='no data or documentation covers the question'):
+def _template_payload(lang, text, intent, reason, region_name=None, with_suggestions=False):
+    """A deterministic reply that needs no facts (small talk, limits, errors)."""
     return {
-        'answer': _loc(OUT_OF_SCOPE, lang), 'intent': 'out_of_scope', 'crop': None, 'region': region_name,
+        'answer': text, 'intent': intent, 'crop': None, 'region': region_name,
         'lang': lang, 'from_cache': False, 'engine': 'template', 'engine_reason': reason, 'model': None,
         'rag': {'enabled': False, 'dense': False, 'documents': 0, 'data': 0}, 'sources': [],
-        'understood': {'crop': None, 'intent': 'out_of_scope', 'followup': False, 'inherited': {}},
+        'understood': {'crop': None, 'intent': intent, 'followup': False, 'inherited': {}},
         'facts': {}, 'details': {},
+        **({'suggestions': suggestions(lang)} if with_suggestions else {}),
     }
 
 
-def answer_question(question, region_id=None, crop=None, lang='en', use_llm=True,
-                    history=None, conversation=None, farm=None):
+def _out_of_scope(lang, region_name=None, reason='no data or documentation covers the question'):
+    return _template_payload(lang, _loc(OUT_OF_SCOPE, lang), 'out_of_scope', reason, region_name,
+                             with_suggestions=True)
+
+
+# --------------------------------------------------------------------------- #
+# Input hardening and edge cases: the assistant must answer, never crash
+# --------------------------------------------------------------------------- #
+MAX_QUESTION_CHARS = 600
+MAX_HISTORY_TURNS = 12
+_CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
+
+THANKS_REPLY = (
+    "You're welcome. Ask me whenever you need the weather, watering advice or the drought outlook.",
+    "Avec plaisir. Posez-moi vos questions sur la météo, l'arrosage ou la sécheresse quand vous voulez.",
+    'على الرحب والسعة. اسألني متى شئت عن الطقس أو السقي أو توقعات الجفاف.')
+BYE_REPLY = (
+    'Goodbye. Come back any time for the weather, watering or the drought outlook.',
+    'Au revoir. Revenez quand vous voulez pour la météo, l’arrosage ou la sécheresse.',
+    'إلى اللقاء. عد متى شئت لمعرفة الطقس أو السقي أو توقعات الجفاف.')
+HORIZON_REPLY = (
+    "I can't forecast that far ahead. The drought outlook covers up to 12 months and the weather "
+    'forecast about 16 days. Ask me about one of those, or about the situation today.',
+    'Je ne peux pas prévoir aussi loin. La prévision de sécheresse couvre jusqu’à 12 mois et la météo '
+    'environ 16 jours. Interrogez-moi sur l’un de ces horizons ou sur la situation actuelle.',
+    'لا أستطيع التنبؤ لمدة بعيدة كهذه. تغطي توقعات الجفاف حتى 12 شهراً والطقس نحو 16 يوماً. '
+    'اسألني عن أحدهما أو عن الوضع الحالي.')
+ERROR_REPLY = (
+    'Sorry, something went wrong on my side. Please try again, or ask the question in another way.',
+    'Désolé, un problème est survenu de mon côté. Réessayez ou reformulez votre question.',
+    'عذراً، حدث خلل من جهتي. أعد المحاولة أو اطرح السؤال بصيغة أخرى.')
+
+_THANKS = {nlu.normalize_text(w) for w in (
+    'thanks', 'thank you', 'thank you very much', 'thx', 'ok', 'okay', 'great', 'perfect', 'nice',
+    'merci', 'merci beaucoup', "d'accord", 'parfait', 'super',
+    'شكرا', 'شكرا لك', 'شكرا جزيلا', 'تمام', 'حسنا')}
+_BYE = {nlu.normalize_text(w) for w in (
+    'bye', 'goodbye', 'see you', 'au revoir', 'a bientot', 'مع السلامة', 'وداعا')}
+_HELP = {nlu.normalize_text(w) for w in (
+    'help', 'menu', 'start', 'options', 'aide', 'aidez moi', 'مساعدة', 'ساعدني', 'ابدأ')}
+_FAR_YEAR = re.compile(r'(?<!\d)(20[0-9]{2}|2[1-9][0-9]{2})(?!\d)')
+
+
+def _as_text(value, limit=MAX_QUESTION_CHARS):
+    if not isinstance(value, str):
+        return ''
+    return _CONTROL.sub(' ', value).strip()[:limit]
+
+
+def _as_id(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = int(value) if not isinstance(value, float) or value.is_integer() else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number is not None and 0 < number < 2 ** 31 else None
+
+
+def _clean_history(history):
+    turns = []
+    for turn in history if isinstance(history, list) else []:
+        if not isinstance(turn, dict):
+            continue
+        content = _as_text(turn.get('content'))
+        if not content:
+            continue
+        role = turn.get('role')
+        turns.append({'role': role if role in ('user', 'assistant') else 'user', 'content': content})
+    return turns[-MAX_HISTORY_TURNS:]
+
+
+def _clean_conversation(conversation):
+    if not isinstance(conversation, dict):
+        return None
+    topics = conversation.get('farm_topics')
+    return {
+        'crop': _as_text(conversation.get('crop'), 40).lower() or None,
+        'region_name': _as_text(conversation.get('region_name'), 80) or None,
+        'intent': _as_text(conversation.get('intent'), 40) or None,
+        'farm_topics': [t for t in topics if isinstance(t, str)][:10] if isinstance(topics, list) else None,
+    }
+
+
+def _small_talk(question, lang):
+    """Thanks, goodbye and 'help' are not out-of-scope questions."""
+    norm = nlu.normalize_text(question)
+    if not norm:
+        return _template_payload(lang, _loc(ORIENTATION['help'], lang), 'help', 'empty question', with_suggestions=True)
+    if norm in _THANKS:
+        return _template_payload(lang, _loc(THANKS_REPLY, lang), 'thanks', 'small talk', with_suggestions=True)
+    if norm in _BYE:
+        return _template_payload(lang, _loc(BYE_REPLY, lang), 'goodbye', 'small talk')
+    if norm in _HELP:
+        return _template_payload(lang, _loc(ORIENTATION['help'], lang), 'help', 'help request', with_suggestions=True)
+    return None
+
+
+def _beyond_horizon(question):
+    """A year far in the future: say so instead of answering about today."""
+    import datetime
+    this_year = datetime.date.today().year
+    return any(int(y) >= this_year + 2 for y in _FAR_YEAR.findall(question))
+
+
+def _answer_question(question, region_id=None, crop=None, lang='en', use_llm=True,
+                     history=None, conversation=None, farm=None):
     """Full pipeline: understanding -> facts -> rules -> grounded LLM.
 
     With `farm` (the asking farmer's own parcel), questions about the farm are
@@ -1782,6 +1889,8 @@ def answer_question(question, region_id=None, crop=None, lang='en', use_llm=True
         # "what are the worst crops?" is not a definition: no glossary term, no definition
         # answer; it goes through the relevance gate like any other question.
         intent = 'freeform'
+    if intent == 'freeform' and crop and len(nlu.tokenize(question)) <= 3:
+        intent = 'crop_care'      # a bare crop name ("wheat") asks about that crop
     if understood['region'] is not None:
         region_id = understood['region'].id
     else:
@@ -1906,6 +2015,148 @@ def answer_question(question, region_id=None, crop=None, lang='en', use_llm=True
         },
         'details': _json_safe(facts),
     }
+
+
+# --------------------------------------------------------------------------- #
+# Honest scope notes: say what the answer is about when it differs from the question
+# --------------------------------------------------------------------------- #
+CROP_NOTE = (
+    'You asked about {asked}, but your farm grows {own}. The answer below is for your farm.',
+    'Vous parlez de {asked}, mais votre parcelle cultive {own}. La réponse ci-dessous concerne votre parcelle.',
+    'سألت عن {asked}، لكن ضيعتك تزرع {own}. الإجابة أدناه تخص ضيعتك.')
+PLACE_NOTE = (
+    'I have no data for {place}. This answer is for {region}.',
+    'Je n’ai pas de données pour {place}. Cette réponse concerne {region}.',
+    'ليست لدي بيانات عن {place}. هذه الإجابة تخص {region}.')
+NO_DAILY_REGION_NOTE = (
+    'I have no day-by-day forecast for a region: that is available for your own farm in the farmer '
+    'space. Here is what I can say about the region:',
+    'Je n’ai pas de prévision jour par jour pour une région : elle existe pour votre propre parcelle '
+    'dans l’espace agriculteur. Voici ce que je peux dire de la région :',
+    'ليست لدي توقعات يومية لمنطقة كاملة؛ فهي متاحة لضيعتك في فضاء الفلاح. وهذا ما أستطيع قوله عن المنطقة:')
+SYMPTOM_REPLY = (
+    'Yellow, wilting or spotted leaves have several possible causes. Check them in this order:\n'
+    '1. Water: too little (dry soil, leaves droop in the afternoon) or too much (soaked soil, yellowing '
+    'from the base of the plant).\n'
+    '2. Nutrients: pale older leaves first often point to a nitrogen shortage.\n'
+    '3. Pests and disease: look under the leaves for aphids, mites or other insects, and for spots or mould.\n'
+    '4. Weather stress: heat, wind or frost in the last few days.\n'
+    'Tell me the crop and what you see (spots, curling, insects) and I will narrow it down.',
+    'Des feuilles jaunes, flétries ou tachées ont plusieurs causes possibles. Vérifiez dans cet ordre :\n'
+    '1. L’eau : trop peu (sol sec, feuilles qui s’affaissent l’après-midi) ou trop (sol détrempé, '
+    'jaunissement à la base de la plante).\n'
+    '2. Les éléments nutritifs : des feuilles âgées pâles en premier évoquent souvent un manque d’azote.\n'
+    '3. Ravageurs et maladies : regardez sous les feuilles (pucerons, acariens, autres insectes) et '
+    'cherchez des taches ou des moisissures.\n'
+    '4. Le stress climatique : chaleur, vent ou gel ces derniers jours.\n'
+    'Dites-moi la culture et ce que vous voyez (taches, enroulement, insectes) et je préciserai.',
+    'للأوراق الصفراء أو الذابلة أو المبقعة أسباب عدة محتملة. افحصها بهذا الترتيب:\n'
+    '1. الماء: قليل جداً (تربة جافة وأوراق متدلية بعد الظهر) أو كثير جداً (تربة مشبعة واصفرار من قاعدة النبات).\n'
+    '2. العناصر الغذائية: شحوب الأوراق القديمة أولاً يدل غالباً على نقص النيتروجين.\n'
+    '3. الآفات والأمراض: انظر تحت الأوراق بحثاً عن المن أو العناكب أو حشرات أخرى، وعن بقع أو عفن.\n'
+    '4. إجهاد الطقس: حرارة أو رياح أو صقيع في الأيام الأخيرة.\n'
+    'أخبرني بالمحصول وما تراه (بقع، التفاف، حشرات) وسأحدد السبب أكثر.')
+_SYMPTOM_WORDS = {nlu.normalize_text(w) for w in (
+    'yellow', 'yellowing', 'yellowed', 'wilting', 'wilted', 'wilt', 'curling', 'curled', 'spots', 'spotted',
+    'rotting', 'rotten', 'dying', 'withered', 'jaune', 'jaunes', 'jaunissent', 'jaunissement', 'fane',
+    'fanent', 'flétri', 'flétries', 'tache', 'taches', 'tachées', 'pourrissent', 'meurent',
+    'اصفرار', 'تصفر', 'اصفرت', 'صفراء', 'ذبول', 'ذابلة', 'ذابل', 'بقع', 'تجعد', 'تعفن', 'تموت')}
+_NOT_PLACES = {nlu.normalize_text(w) for w in (
+    'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october',
+    'november', 'december', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+    'janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre',
+    'novembre', 'decembre', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche',
+    'tunisia', 'tunisie', 'africa', 'afrique', 'english', 'french', 'arabic', 'francais', 'arabe',
+    'spei', 'chirps', 'ichkeul')}
+_PLACE_PATTERN = re.compile(r"(?:\b(?:in|at|for|near|around|à|a|en|pour|dans|sur)\s+)([A-ZÀ-Ý][\w'-]{2,})")
+_TODAY_WORDS = {nlu.normalize_text(w) for w in (
+    'tomorrow', 'tonight', 'today', 'demain', 'ce soir', 'aujourd hui', 'غدا', 'بكرة', 'اليوم')}
+
+
+def _is_symptom_question(question):
+    return bool(set(nlu.normalize_text(question).split()) & _SYMPTOM_WORDS)
+
+
+def _unknown_place(question, farm, region_names):
+    """A capitalised place after a preposition that is not one of our regions ("drought in Atlantis")."""
+    own = {nlu.normalize_text(n) for n in region_names}
+    if farm is not None and farm.region_id:
+        own.add(nlu.normalize_text(getattr(farm.region, 'name', '') or ''))
+    for place in _PLACE_PATTERN.findall(question):
+        norm = nlu.normalize_text(place)
+        if norm and norm not in own and norm not in _NOT_PLACES and nlu.match_crop(place) is None:
+            return place
+    return None
+
+
+def _scope_notes(question, lang, farm, payload, region_names):
+    """Lines to put before an answer when it is about something other than what was asked."""
+    notes = []
+    if payload.get('intent') in ('clarification', 'out_of_scope', 'error', 'out_of_horizon', 'thanks', 'goodbye', 'help'):
+        return notes
+    asked = nlu.match_crop(question)
+    if farm is not None and farm.crop and asked and asked != farm.crop:
+        from . import farm_qa
+        notes.append(_loc(CROP_NOTE, lang).format(asked=farm_qa.crop_name(asked, lang).lower(),
+                                                  own=farm_qa.crop_name(farm.crop, lang).lower()))
+    region = payload.get('region')
+    if region:
+        place = _unknown_place(question, farm, region_names)
+        if place:
+            notes.append(_loc(PLACE_NOTE, lang).format(place=place, region=region))
+    if (farm is None and payload.get('intent') == 'rainfall'
+            and set(nlu.normalize_text(question).split()) & _TODAY_WORDS):
+        notes.append(_loc(NO_DAILY_REGION_NOTE, lang))
+    return notes
+
+
+
+def answer_question(question, region_id=None, crop=None, lang='en', use_llm=True,
+                    history=None, conversation=None, farm=None):
+    """The assistant's public entry point: always returns an answer, never raises.
+
+    Inputs are cleaned first (types, length, control characters); small talk
+    and out-of-range horizons get a direct reply; anything unexpected inside
+    the pipeline is logged and turned into a polite message.
+    """
+    question = _as_text(question)
+    lang = lang.strip().lower().split('-')[0] if isinstance(lang, str) else 'en'
+    lang = lang if lang in LANGUAGES else 'en'
+    detected = detect_language(question)
+    if detected:
+        lang = detected
+    try:
+        quick = _small_talk(question, lang)
+        if quick:
+            return quick
+        if _beyond_horizon(question):
+            return _template_payload(lang, _loc(HORIZON_REPLY, lang), 'out_of_horizon',
+                                     'asked about a date beyond the forecast horizon', with_suggestions=True)
+        if _is_symptom_question(question):
+            text = _loc(SYMPTOM_REPLY, lang)
+            if farm is not None:
+                from . import farm_qa
+                soil = farm_qa.answer('soil water', farm, lang)
+                if soil and soil.get('answer'):
+                    text += '\n\n' + soil['answer']
+            return _template_payload(lang, text, 'symptoms', 'checklist for leaf symptoms', with_suggestions=True)
+        payload = _answer_question(
+            question, region_id=_as_id(region_id), crop=_as_text(crop, 40).lower() or None, lang=lang,
+            use_llm=bool(use_llm), history=_clean_history(history),
+            conversation=_clean_conversation(conversation), farm=farm)
+        try:
+            names = [r.name for r in Region.objects.all() if r.name]
+            notes = _scope_notes(question, lang, farm, payload, names)
+        except Exception:                              # noqa: BLE001  (a note is optional)
+            logger.exception('assistant: scope note failed')
+            notes = []
+        if notes:
+            payload['answer'] = '\n'.join(notes) + '\n\n' + payload['answer']
+        return payload
+    except Exception:                                  # noqa: BLE001
+        logger.exception('assistant: unexpected failure on %r', question[:80])
+        return _template_payload(lang, _loc(ERROR_REPLY, lang), 'error', 'internal error (see server log)',
+                                 with_suggestions=True)
 
 
 def prewarm_answers():

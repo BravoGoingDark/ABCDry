@@ -6105,6 +6105,12 @@ msgstr "اسم المستخدم أو كلمة المرور غير صحيحة."
 msgid "Too many failed sign-ins. Try again in 15 minutes."
 msgstr "محاولات دخول فاشلة كثيرة. أعد المحاولة بعد 15 دقيقة."
 
+msgid "That is {m3ha} m³ per hectare (1 mm = 10 m³ per hectare)."
+msgstr "أي {m3ha} م³ لكل هكتار (1 مم = 10 م³ لكل هكتار)."
+
+msgid "So nothing needs to be given per hectare for now."
+msgstr "لذلك لا حاجة لإضافة ماء لكل هكتار حاليًا."
+
 msgid "%%s updated successfully!"
 msgstr "تم تحديث %%s بنجاح!"
 

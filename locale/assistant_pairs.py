@@ -266,4 +266,10 @@ ASSISTANT_PAIRS: list[tuple[str, str, str]] = [
     ('When to water, what to plant, pests, weather and an assistant for your farm.', 'Quand arroser, quoi planter, ravageurs, météo et un assistant pour votre parcelle.', 'متى تسقي، ماذا تزرع، الآفات، الطقس ومساعد لضيعتك.'),
     ('Wrong username or password.', 'Nom d’utilisateur ou mot de passe incorrect.', 'اسم المستخدم أو كلمة المرور غير صحيحة.'),
     ('Too many failed sign-ins. Try again in 15 minutes.', 'Trop d’échecs de connexion. Réessayez dans 15 minutes.', 'محاولات دخول فاشلة كثيرة. أعد المحاولة بعد 15 دقيقة.'),
+    ('That is {m3ha} m³ per hectare (1 mm = 10 m³ per hectare).',
+     'Soit {m3ha} m³ par hectare (1 mm = 10 m³ par hectare).',
+     'أي {m3ha} م³ لكل هكتار (1 مم = 10 م³ لكل هكتار).'),
+    ('So nothing needs to be given per hectare for now.',
+     'Il n’y a donc rien à apporter par hectare pour le moment.',
+     'لذلك لا حاجة لإضافة ماء لكل هكتار حاليًا.'),
 ]

@@ -788,19 +788,27 @@ def assistant_chat_api(request):
         payload = _json.loads(request.body or b'{}')
     except Exception:
         payload = {}
-    question = (payload.get('question') or '').strip()
-    if not question:
-        return JsonResponse({'error': 'question is required'}, status=400)
-    lang = payload.get('lang') or request.LANGUAGE_CODE or 'en'
+    if not isinstance(payload, dict):
+        payload = {}
+    question = payload.get('question')
+    if not isinstance(question, str) or not question.strip():
+        return JsonResponse({'error': 'question is required (text)'}, status=400)
+    lang = payload.get('lang')
+    lang = lang if isinstance(lang, str) and lang else (getattr(request, 'LANGUAGE_CODE', None) or 'en')
     region_id = payload.get('region_id')
     crop = payload.get('crop')
-    history = payload.get('history') or []
-    conversation = payload.get('conversation') or None
+    history = payload.get('history')
+    conversation = payload.get('conversation')
     farm = own_farm(payload.get('farm_id'))
 
-    result = get_assistant_answer(question, region_id=region_id, crop=crop,
-                                  lang=lang, use_llm=True, history=history,
-                                  conversation=conversation, farm=farm)
+    try:
+        result = get_assistant_answer(question, region_id=region_id, crop=crop,
+                                      lang=lang, use_llm=True, history=history,
+                                      conversation=conversation, farm=farm)
+    except Exception:                                  # noqa: BLE001  (never a 500 for a chat message)
+        import logging
+        logging.getLogger(__name__).exception('assistant chat failed')
+        return JsonResponse({'error': 'the assistant is temporarily unavailable'}, status=503)
     if not result.get('suggestions'):
         result['suggestions'] = suggestions(lang, farm=farm)
     return JsonResponse(result)
