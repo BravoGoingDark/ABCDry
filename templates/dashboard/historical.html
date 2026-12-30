@@ -780,6 +780,13 @@
             });
     }
 
+    // A monthly value belongs to its whole month: "November 2026", not its first day.
+    function obsDate(iso, resolution) {
+        if (!iso || resolution !== 'monthly') return iso;
+        var p = iso.split('-');
+        return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString(document.documentElement.lang || 'en', { month: 'long', year: 'numeric' });
+    }
+
     function updateKPICards(data) {
         var stats = data.stats || {};
         var unit = data.unit || '';
@@ -787,7 +794,7 @@
         // Latest
         document.getElementById('kpi-latest-val').textContent = stats.latest != null ? stats.latest : '--';
         document.getElementById('kpi-latest-unit').textContent = unit;
-        document.getElementById('kpi-latest-date').textContent = stats.latest_date ? ('Observed: ' + stats.latest_date) : '--';
+        document.getElementById('kpi-latest-date').textContent = stats.latest_date ? ("{% trans 'Observed' as obs_word %}{{ obs_word|escapejs }}: " + obsDate(stats.latest_date, data.resolution)) : '--';
 
         // Mean
         document.getElementById('kpi-mean-val').textContent = stats.mean != null ? stats.mean : '--';
@@ -797,12 +804,12 @@
         // Max
         document.getElementById('kpi-max-val').textContent = stats.max != null ? stats.max : '--';
         document.getElementById('kpi-max-unit').textContent = unit;
-        document.getElementById('kpi-max-date').textContent = stats.max_date ? ('Peak: ' + stats.max_date) : '--';
+        document.getElementById('kpi-max-date').textContent = stats.max_date ? ('Peak: ' + obsDate(stats.max_date, data.resolution)) : '--';
 
         // Min
         document.getElementById('kpi-min-val').textContent = stats.min != null ? stats.min : '--';
         document.getElementById('kpi-min-unit').textContent = unit;
-        document.getElementById('kpi-min-date').textContent = stats.min_date ? ('Low: ' + stats.min_date) : '--';
+        document.getElementById('kpi-min-date').textContent = stats.min_date ? ('Low: ' + obsDate(stats.min_date, data.resolution)) : '--';
 
         // Trend
         var trend = stats.trend_pct || 0;
@@ -843,6 +850,7 @@
                 var src = data.source ? "{% trans 'Source' as src_word %}{{ src_word|escapejs }}: " + data.source : '';
                 if (data.resolution === 'monthly') src += " · {% trans 'one value per month' as per_month %}{{ per_month|escapejs }}";
                 if (data.resolution === 'daily') src += " · {% trans 'one value per day' as per_day %}{{ per_day|escapejs }}";
+                if (data.resolution === 'monthly' && (data.stats || {}).count < 3) src += " · {% trans 'choose a longer period to see a trend' as longer %}{{ longer|escapejs }}";
                 srcEl.textContent = src;
             }
         }

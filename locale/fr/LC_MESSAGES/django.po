@@ -3864,6 +3864,36 @@ msgstr "une valeur par mois"
 msgid "one value per day"
 msgstr "une valeur par jour"
 
+msgid "Observed"
+msgstr "Observé"
+
+msgid "choose a longer period to see a trend"
+msgstr "choisissez une période plus longue pour voir une tendance"
+
+msgid ""
+"CHIRPS satellite rain, basin mean, daily totals; the most recent weeks are "
+"preliminary estimates (IMERG, Open-Meteo)"
+msgstr ""
+"Pluie satellite CHIRPS, moyenne du bassin, cumuls journaliers ; les "
+"dernières semaines sont des estimations provisoires (IMERG, Open-Meteo)"
+
+msgid ""
+"FAO-56 Penman-Monteith from ERA5-Land, basin mean, daily; the last days are "
+"preliminary (Open-Meteo)"
+msgstr ""
+"FAO-56 Penman-Monteith à partir d’ERA5-Land, moyenne du bassin, journalier ;"
+" les derniers jours sont provisoires (Open-Meteo)"
+
+msgid "ERA5-Land reanalysis, basin mean, daily"
+msgstr "Réanalyse ERA5-Land, moyenne du bassin, journalier"
+
+msgid ""
+"ERA5-Land reanalysis, basin mean, daily; the last days are preliminary "
+"(Open-Meteo)"
+msgstr ""
+"Réanalyse ERA5-Land, moyenne du bassin, journalier ; les derniers jours sont"
+" provisoires (Open-Meteo)"
+
 msgid "light (sandy)"
 msgstr "léger (sableux)"
 

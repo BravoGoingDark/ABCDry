@@ -312,9 +312,9 @@
     "semantic_hash": ""
   },
   "dashboard/models.py": {
-    "mtime": 1797850211.5899737,
-    "seen": 1797850222.0044093,
-    "ast_hash": "8a736bdb558a622ac88a1ae150b5a1db",
+    "mtime": 1798627157.7144096,
+    "seen": 1798627206.2122996,
+    "ast_hash": "26157566da743b59d5fa03db19b81162",
     "semantic_hash": ""
   },
   "dashboard/prediction_engine/__init__.py": {
@@ -366,9 +366,9 @@
     "semantic_hash": ""
   },
   "dashboard/tests.py": {
-    "mtime": 1798617813.501157,
-    "seen": 1798617896.9873106,
-    "ast_hash": "8e6452756354b305ec69c7e7fa4f206b",
+    "mtime": 1798627157.719417,
+    "seen": 1798627206.2122996,
+    "ast_hash": "3c21628430184628f669059c20bbdd74",
     "semantic_hash": ""
   },
   "dashboard/urls.py": {
@@ -390,9 +390,9 @@
     "semantic_hash": ""
   },
   "dashboard/views/analytics_views.py": {
-    "mtime": 1797931449.480448,
-    "seen": 1797931502.5257726,
-    "ast_hash": "c8e8a54ffc39286518d06bf916d5b6df",
+    "mtime": 1798626394.2667334,
+    "seen": 1798626808.761128,
+    "ast_hash": "d22b52b38719c6a469b25215e1cd3b82",
     "semantic_hash": ""
   },
   "dashboard/views/auth_views.py": {
@@ -558,9 +558,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798617327.8006396,
-    "seen": 1798617334.7262902,
-    "ast_hash": "3207a4dbc7f8eef1ce714d7f64287261",
+    "mtime": 1798626383.904838,
+    "seen": 1798626808.7630825,
+    "ast_hash": "a8043d96e366ee6103ae98804f482944",
     "semantic_hash": ""
   },
   "config/pgbouncer_userlist.txt": {
@@ -888,9 +888,9 @@
     "semantic_hash": ""
   },
   "dashboard/services/history_series.py": {
-    "mtime": 1797850211.6043239,
-    "seen": 1797850236.1922638,
-    "ast_hash": "dafaa3b25228a1a771072dd7f85b8a7f",
+    "mtime": 1798627157.7154162,
+    "seen": 1798627206.2122996,
+    "ast_hash": "f4833a7331ecb71f6fda090c70dd076f",
     "semantic_hash": ""
   },
   "dashboard/services/irrigation_schedule.py": {
@@ -978,9 +978,9 @@
     "semantic_hash": ""
   },
   "locale/agronomy_pairs.py": {
-    "mtime": 1797850211.740883,
-    "seen": 1797850236.1932635,
-    "ast_hash": "dd6bd1e9ef2885de9d6d434904185139",
+    "mtime": 1798627157.717416,
+    "seen": 1798627206.2122996,
+    "ast_hash": "c9cf744f6cd74d4954bd9e499cc140fe",
     "semantic_hash": ""
   },
   "locale/ar_pairs.py": {
@@ -1620,9 +1620,9 @@
     "semantic_hash": ""
   },
   "templates/dashboard/historical.html": {
-    "mtime": 1797850211.848303,
-    "seen": 1797850236.1982636,
-    "ast_hash": "e1870a212aac7ef84232446628a7ff86",
+    "mtime": 1798626383.9028313,
+    "seen": 1798626808.7640338,
+    "ast_hash": "898e4935b42742c2caf7247655b8ba07",
     "semantic_hash": ""
   },
   "templates/dashboard/home.html": {
@@ -2070,9 +2070,9 @@
     "semantic_hash": ""
   },
   "scripts/host/setup_host.ps1": {
-    "mtime": 1798616989.1443892,
-    "seen": 1798617334.7262902,
-    "ast_hash": "f67159a056a715eea09a73243f498d8c",
+    "mtime": 1798627157.718416,
+    "seen": 1798627206.2122996,
+    "ast_hash": "27c161f7707e2f24d7370b9af6d6a309",
     "semantic_hash": ""
   },
   "dashboard/services/password_reset.py": {
@@ -2085,6 +2085,18 @@
     "mtime": 1798617813.3534966,
     "seen": 1798617896.9883366,
     "ast_hash": "62d5015956453c1742ddb04c7ebfc37a",
+    "semantic_hash": ""
+  },
+  "dashboard/management/commands/sync_daily_climate.py": {
+    "mtime": 1798627157.7154162,
+    "seen": 1798627206.2122996,
+    "ast_hash": "fac883623345019655c54cddacad5f7a",
+    "semantic_hash": ""
+  },
+  "dashboard/migrations/0036_basin_daily_climate.py": {
+    "mtime": 1798627163.7750783,
+    "seen": 1798627206.2122996,
+    "ast_hash": "24b26879bc2263523841ff1352629a97",
     "semantic_hash": ""
   }
 }

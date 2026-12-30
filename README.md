@@ -53,6 +53,7 @@ python manage.py runserver
 python manage.py collectstatic
 python manage.py build_drought_grid       # basin climate grid + SPEI scenario forecast (Earth Engine)
 python manage.py sync_smartfarm           # new SmartFarm soil-probe readings
+python manage.py sync_daily_climate       # daily basin rain and weather for the Historical page
 python manage.py warm_map_layers          # prepare today's analysis-map layers (NDVI, NDWI, temperature, rain, SPI)
 ```
 

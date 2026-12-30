@@ -14,6 +14,7 @@ from django.views.decorators.http import require_http_methods
 from django.core.serializers.json import DjangoJSONEncoder
 from django.utils.translation import gettext as _
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.urls import reverse
 
 from ..forms import (
@@ -907,6 +908,14 @@ HISTORICAL_METRICS_CATALOG = {
 }
 
 
+def _date_or_none(text):
+    """A 'YYYY-MM-DD' query parameter as a date; None when absent or invalid."""
+    try:
+        return parse_date(text or '')
+    except ValueError:
+        return None
+
+
 def historical_observations_api(request):
     """API endpoint providing historical time-series observations for any metric, region, and interval."""
     region_id = request.GET.get('region_id')
@@ -969,7 +978,12 @@ def historical_observations_api(request):
     if latest_db_date is None and isinstance(region, Region):
         from ..services import history_series
         try:
-            derived = history_series.series(category_key, metric_key, region)
+            span, first = {'7d': 7, '30d': 30, '90d': 90, '6m': 182, '1y': 365}.get(interval_key), None
+            if interval_key == 'custom':
+                a, b = _date_or_none(date_from_str), _date_or_none(date_to_str)
+                if a and b:
+                    first, span = min(a, b), abs((b - a).days)
+            derived = history_series.series_for_window(category_key, metric_key, region, span, first)
         except Exception:
             logger.exception('History series failed for %s/%s', category_key, metric_key)
         if derived:
@@ -1257,6 +1271,21 @@ def historical_export_excel(request):
                         rows_written += 1
             except Exception:
                 rows_written = 0
+
+        if rows_written == 0 and isinstance(region, Region):
+            # Same series as the page shows for these dates.
+            from ..services import history_series
+            a, b = _date_or_none(date_from), _date_or_none(date_to)
+            derived = history_series.series_for_window(
+                category_key, metric_key, region, (b - a).days if a and b else None, a)
+            decimals = metric_cfg.get('decimals', 2)
+            for d, v in (derived or {}).get('points', []):
+                if (a is None or d >= a) and (b is None or d <= b):
+                    ws.append([region.name, region.name, d.isoformat(), round(v, decimals)])
+                    rows_written += 1
+            if rows_written:
+                ws.append([])
+                ws.append([f"Source: {derived['source']}"])
 
         if rows_written == 0:
             # An export holds recorded observations only, never generated ones.

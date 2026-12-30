@@ -6,6 +6,7 @@ Sets up a Windows PC to host APWRS. Run once, in PowerShell as administrator:
 Creates these scheduled tasks (safe to run again: they are replaced):
   APWRS platform   the website on 127.0.0.1:8000, at startup, restarted if it stops
   APWRS ngrok      the public link, at startup, restarted if it stops (only with -Domain)
+  APWRS recent     newest probe readings, daily rain and weather, every 3 hours
   APWRS daily      soil probe and map layers, 05:00
   APWRS weekly     drought forecast, Monday 06:00
   APWRS backup     database copy, 02:00
@@ -49,6 +50,8 @@ $tasks = @(
        Action = New-ScheduledTaskAction -Execute $python -WorkingDirectory $root -Argument '-m waitress --listen=127.0.0.1:8000 --threads=8 agri_dashboard.wsgi:application' }
     @{ Name = 'APWRS daily'; Triggers = @(New-ScheduledTaskTrigger -Daily -At '05:00'); Settings = $job
        Action = New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $root -Argument "/c `"`"$dailyBat`"`"" }
+    @{ Name = 'APWRS recent'; Triggers = @(New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(30) -RepetitionInterval (New-TimeSpan -Hours 3)); Settings = $job
+       Action = New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $root -Argument "/c `"`"$jobBat`" recent`"" }
     @{ Name = 'APWRS weekly'; Triggers = @(New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '06:00'); Settings = $job
        Action = New-ScheduledTaskAction -Execute 'cmd.exe' -WorkingDirectory $root -Argument "/c `"`"$jobBat`" weekly`"" }
     @{ Name = 'APWRS backup'; Triggers = @(New-ScheduledTaskTrigger -Daily -At '02:00'); Settings = $job

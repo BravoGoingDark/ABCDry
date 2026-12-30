@@ -1,7 +1,8 @@
 @echo off
 rem Daily data update, run by the Windows scheduled task "APWRS daily data update".
 rem   1. SmartFarm soil probe: new readings (sync_smartfarm)
-rem   2. Analysis map: today's NDVI / NDWI / temperature / rainfall / SPI tiles (warm_map_layers)
+rem   2. Daily basin rain and weather for the Historical page (sync_daily_climate)
+rem   3. Analysis map: today's NDVI / NDWI / temperature / rainfall / SPI tiles (warm_map_layers)
 rem The drought risk is the gridded forecast (build_drought_grid, Celery weekly/monthly).
 rem Output is appended to logs\daily_update.log.
 
@@ -14,5 +15,6 @@ if not exist logs mkdir logs
 
 echo ===== %date% %time% =====>> logs\daily_update.log
 "%PY%" manage.py sync_smartfarm --days 14 >> logs\daily_update.log 2>&1
+"%PY%" manage.py sync_daily_climate >> logs\daily_update.log 2>&1
 "%PY%" manage.py warm_map_layers >> logs\daily_update.log 2>&1
 echo.>> logs\daily_update.log

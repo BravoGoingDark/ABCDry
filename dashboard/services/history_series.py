@@ -8,7 +8,9 @@ metric asked, the page uses these measured or derived series instead:
   water, monthly since 1981), as area-weighted means of its 29 cells, with
   FAO-56 ET0 per cell (drought_grid.prepare_frame), for the region the grid
   covers;
-* SPEI and SPI of the basin, computed from those monthly series;
+* the same rain, weather and soil water day by day (BasinDailyClimate), for
+  windows of up to a year;
+* SPEI and SPI of the basin, computed from the monthly series;
 * the soil probe's readings, as daily means.
 
 Nothing is generated: a metric without a source stays empty.
@@ -41,6 +43,23 @@ GRID_COLUMNS = {
     ('hydrology', 'evapotranspiration_mm'): 'PET',
     ('hydrology', 'water_balance_percent'): 'WB_pct',
 }
+
+# (category, metric) -> BasinDailyClimate field. The indices and the water
+# balance have no daily version: they are defined on monthly totals.
+DAILY_FIELDS = {
+    ('climate', 'rainfall_mm'): 'rain_mm',
+    ('climate', 'temperature_mean_c'): 'tmean_c',
+    ('climate', 'temperature_max_c'): 'tmax_c',
+    ('climate', 'temperature_min_c'): 'tmin_c',
+    ('climate', 'relative_humidity_percent'): 'rh_pct',
+    ('climate', 'wind_speed_ms'): 'wind_ms',
+    ('climate', 'solar_radiation_mjm2day'): 'solar_mj',
+    ('climate', 'evapotranspiration_et0_mmday'): 'et0_mm',
+    ('soil', 'moisture_content_percent'): 'soil_moisture',
+    ('hydrology', 'precipitation_mm'): 'rain_mm',
+    ('hydrology', 'evapotranspiration_mm'): 'et0_mm',
+}
+DAILY_MAX_SPAN = 366       # days; longer windows read better as months
 
 PROBE_METRIC = ('soil', 'probe_moisture_percent')
 
@@ -149,6 +168,44 @@ def _probe_points(region):
         if vals:
             by_day.setdefault(at.date(), []).append(sum(vals) / len(vals))
     return [(d, sum(v) / len(v)) for d, v in sorted(by_day.items())]
+
+
+def _daily_source(field):
+    if field == 'rain_mm':
+        return _('CHIRPS satellite rain, basin mean, daily totals; the most recent weeks are preliminary estimates (IMERG, Open-Meteo)')
+    if field == 'et0_mm':
+        return _('FAO-56 Penman-Monteith from ERA5-Land, basin mean, daily; the last days are preliminary (Open-Meteo)')
+    if field == 'soil_moisture':
+        return _('ERA5-Land reanalysis, basin mean, daily')
+    return _('ERA5-Land reanalysis, basin mean, daily; the last days are preliminary (Open-Meteo)')
+
+
+def daily_series(category, metric, region):
+    """Same shape as series(), one value per day; None when the metric has no
+    daily version or nothing daily is stored."""
+    field = DAILY_FIELDS.get((category, metric))
+    if field is None or region is None:
+        return None
+    from . import basin_climate
+    if not basin_climate.covers(region):
+        return None
+    from ..models import BasinDailyClimate
+    scale = 100 if field == 'soil_moisture' else 1
+    pts = [(d, v * scale) for d, v in BasinDailyClimate.objects.filter(
+        **{f'{field}__isnull': False}).order_by('day').values_list('day', field)]
+    if not pts:
+        return None
+    return {'points': pts, 'resolution': 'daily', 'source': _daily_source(field)}
+
+
+def series_for_window(category, metric, region, span_days=None, start=None):
+    """Daily values for a window of up to a year that the daily record covers,
+    monthly ones otherwise. `start` is the first day of a custom range."""
+    if span_days is not None and span_days <= DAILY_MAX_SPAN:
+        daily = daily_series(category, metric, region)
+        if daily and (start is None or start >= daily['points'][0][0]):
+            return daily
+    return series(category, metric, region)
 
 
 def series(category, metric, region):

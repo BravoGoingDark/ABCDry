@@ -5631,6 +5631,35 @@ msgstr "قيمة واحدة في الشهر"
 msgid "one value per day"
 msgstr "قيمة واحدة في اليوم"
 
+msgid "Observed"
+msgstr "تاريخ الرصد"
+
+msgid "choose a longer period to see a trend"
+msgstr "اختر فترة أطول لرؤية الاتجاه"
+
+msgid ""
+"CHIRPS satellite rain, basin mean, daily totals; the most recent weeks are "
+"preliminary estimates (IMERG, Open-Meteo)"
+msgstr ""
+"أمطار ساتلية CHIRPS، متوسط الحوض، مجاميع يومية؛ والأسابيع الأخيرة تقديرات "
+"أولية (IMERG وOpen-Meteo)"
+
+msgid ""
+"FAO-56 Penman-Monteith from ERA5-Land, basin mean, daily; the last days are "
+"preliminary (Open-Meteo)"
+msgstr ""
+"معادلة بنمان-مونتيث FAO-56 من ERA5-Land، متوسط الحوض، يومي؛ والأيام الأخيرة "
+"أولية (Open-Meteo)"
+
+msgid "ERA5-Land reanalysis, basin mean, daily"
+msgstr "إعادة تحليل ERA5-Land، متوسط الحوض، يومي"
+
+msgid ""
+"ERA5-Land reanalysis, basin mean, daily; the last days are preliminary "
+"(Open-Meteo)"
+msgstr ""
+"إعادة تحليل ERA5-Land، متوسط الحوض، يومي؛ والأيام الأخيرة أولية (Open-Meteo)"
+
 msgid "light (sandy)"
 msgstr "خفيفة (رملية)"
 

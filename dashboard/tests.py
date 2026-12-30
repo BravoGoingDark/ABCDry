@@ -3275,6 +3275,94 @@ class HistorySeriesTests(TestCase):
         self.assertEqual(data['end_date'], '2026-12-01')
         self.assertEqual(data['start_date'], '2026-01-01')
 
+    def _daily(self, n=400, last=date(2026, 12, 28)):
+        from .models import BasinDailyClimate
+        BasinDailyClimate.objects.bulk_create([
+            BasinDailyClimate(day=last - timedelta(days=i), rain_mm=float(i % 5), rain_source='CHIRPS',
+                              tmean_c=12.0, soil_moisture=0.3) for i in range(n)])
+
+    def _history(self, **params):
+        from .views.analytics_views import historical_observations_api
+        req = RequestFactory().get('/api/historical/observations/', {
+            'region_id': self.region.id, 'category': 'climate', 'metric': 'rainfall_mm', **params})
+        return json.loads(historical_observations_api(req).content)
+
+    def test_windows_up_to_a_year_are_daily(self):
+        self._grid(years=range(1981, 2027))
+        self._daily()
+        for interval, n in (('7d', 7), ('30d', 30), ('90d', 90), ('1y', 365)):
+            data = self._history(interval=interval)
+            self.assertEqual((data['resolution'], len(data['values'])), ('daily', n), interval)
+            self.assertEqual(data['end_date'], '2026-12-28')
+        self.assertEqual(self._history(interval='5y')['resolution'], 'monthly')
+        self.assertEqual(self._history(interval='all')['start_date'], '1981-01-01')
+        soil = self._history(interval='7d', category='soil', metric='moisture_content_percent')
+        self.assertEqual(soil['values'][0], 30.0)              # m3/m3 shown as percent
+        spei = self._history(interval='1y', category='drought', metric='spei_3month')
+        self.assertEqual(spei['resolution'], 'monthly')        # an index has no daily value
+
+    def test_custom_range_is_daily_only_where_the_daily_record_reaches(self):
+        self._grid(years=range(1981, 2027))
+        self._daily()
+        near = self._history(interval='custom', date_from='2026-12-10', date_to='2026-12-19')
+        self.assertEqual((near['resolution'], len(near['values'])), ('daily', 10))
+        old = self._history(interval='custom', date_from='2015-01-01', date_to='2015-06-30')
+        self.assertEqual((old['resolution'], len(old['values'])), ('monthly', 6))
+        self.assertTrue(self._history(interval='custom', date_from='2026-13-45', date_to='x')['success'])
+
+    def test_excel_export_holds_the_series_on_the_page(self):
+        from openpyxl import load_workbook
+        from .views.analytics_views import historical_export_excel
+        self._grid(years=range(2020, 2027))
+        self._daily()
+        resp = historical_export_excel(RequestFactory().get('/api/historical-export/', {
+            'region_id': self.region.id, 'category': 'climate', 'metric': 'rainfall_mm',
+            'date_from': '2026-12-22', 'date_to': '2026-12-28'}))
+        rows = list(load_workbook(io.BytesIO(resp.content)).active.values)
+        self.assertEqual([r[2] for r in rows[1:8]], [f'2026-12-{d}' for d in range(22, 29)])
+
+    def test_daily_sync_merges_sources_without_losing_values(self):
+        from .management.commands import sync_daily_climate as sync
+        from .models import BasinDailyClimate
+        d1, d2 = date(2026, 11, 30), date(2026, 12, 1)
+        era = {'temperature_2m_max': 293.15, 'temperature_2m_min': 283.15, 'temperature_2m': 288.15,
+               'dewpoint_temperature_2m': 283.15, 'u_component_of_wind_10m': 3.0, 'v_component_of_wind_10m': 4.0,
+               'surface_solar_radiation_downwards_sum': 9e6,
+               'volumetric_soil_water_layer_1': 0.2, 'volumetric_soil_water_layer_2': 0.4}
+        rain = lambda v: {'precipitation': v}
+        sync.save([d1, d2], {d1: era}, {}, {d1: rain(8.0), d2: rain(2.0)}, 37.1)
+        a = BasinDailyClimate.objects.get(day=d1)
+        self.assertEqual((a.rain_mm, a.rain_source, a.wind_ms), (4.0, 'IMERG', 5.0))   # 48 half-hour rates
+        self.assertAlmostEqual(a.soil_moisture, 0.3)
+        self.assertTrue(0.5 < a.et0_mm < 4)
+        sync.save([d1, d2], {}, {d1: rain(6.5)}, {}, 37.1)                   # CHIRPS is out; weather unread
+        sync.save([d1, d2], {}, {}, {d1: rain(99.0)}, 37.1)                  # IMERG never replaces it
+        a.refresh_from_db()
+        self.assertEqual((a.rain_mm, a.rain_source, round(a.tmax_c, 2)), (6.5, 'CHIRPS', 20.0))
+        self.assertEqual(BasinDailyClimate.objects.get(day=d2).rain_mm, 1.0)
+        self.assertEqual(sync.days_to_fetch(d2, None), sync.FIRST_RUN_DAYS)
+        self.assertEqual(sync.days_to_fetch(d2, d1), sync.REFRESH_DAYS + 1)
+
+    def test_open_meteo_fills_only_the_days_nothing_better_covers(self):
+        from .management.commands import sync_daily_climate as sync
+        from .models import BasinDailyClimate
+        first = date(2026, 12, 1)
+        era = [first + timedelta(days=i) for i in range(20)]
+        new = [era[-1] + timedelta(days=i) for i in (1, 2)]
+        BasinDailyClimate.objects.bulk_create([BasinDailyClimate(
+            day=d, tmax_c=18, tmin_c=8, tmean_c=13, rh_pct=70, wind_ms=2, solar_mj=8, rain_mm=1,
+            rain_source='IMERG', weather_source='ERA5') for d in era])
+        BasinDailyClimate.objects.create(day=new[0], rain_mm=5, rain_source='IMERG')
+        meteo = {d: {'tmax_c': 19, 'tmin_c': 7, 'tmean_c': 13, 'rh_pct': 72, 'wind_ms': 2.5,
+                     'solar_mj': 8, 'rain_mm': 3} for d in era + new}
+        self.assertEqual(sync.save_meteo(era + new, meteo, 37.1), 2)
+        a, b = (BasinDailyClimate.objects.get(day=d) for d in new)
+        self.assertEqual((a.rain_mm, a.rain_source, b.rain_mm, b.rain_source), (5, 'IMERG', 3, 'METEO'))
+        self.assertEqual((b.tmax_c, b.tmin_c, b.wind_ms, b.weather_source), (18, 8, 2, 'METEO'))   # aligned on ERA5
+        self.assertIsNone(b.soil_moisture)
+        self.assertGreater(b.et0_mm, 0)
+        self.assertEqual(BasinDailyClimate.objects.get(day=era[0]).weather_source, 'ERA5')
+
     def test_recorded_rows_win_over_the_grid(self):
         from .views.analytics_views import historical_observations_api
         self._grid(years=range(2020, 2027))

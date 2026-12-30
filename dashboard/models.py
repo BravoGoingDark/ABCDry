@@ -697,6 +697,35 @@ class GridCellClimate(models.Model):
         return f'{self.cell} {self.month:%Y-%m}'
 
 
+class BasinDailyClimate(models.Model):
+    """One day of climate, mean of the Ichkeul basin (sync_daily_climate).
+
+    For display on the Historical page only: the drought indices and the
+    forecast are computed from the monthly GridCellClimate.
+    """
+    day = models.DateField(unique=True)
+    rain_mm = models.FloatField(null=True, blank=True)
+    rain_source = models.CharField(max_length=8, blank=True, default='',
+                                   help_text='CHIRPS; until it is published IMERG, or METEO (Open-Meteo) for the last day')
+    weather_source = models.CharField(max_length=8, blank=True, default='',
+                                      help_text='ERA5, or METEO (Open-Meteo) until ERA5-Land is published')
+    tmax_c = models.FloatField(null=True, blank=True)
+    tmin_c = models.FloatField(null=True, blank=True)
+    tmean_c = models.FloatField(null=True, blank=True)
+    rh_pct = models.FloatField(null=True, blank=True)
+    wind_ms = models.FloatField(null=True, blank=True, help_text='10 m wind speed')
+    solar_mj = models.FloatField(null=True, blank=True, help_text='Downward shortwave, MJ/m2/day')
+    et0_mm = models.FloatField(null=True, blank=True, help_text='FAO-56 reference evapotranspiration')
+    soil_moisture = models.FloatField(null=True, blank=True, help_text='m3/m3, mean of ERA5-Land layers 1-2')
+
+    class Meta:
+        db_table = 'basin_daily_climate'
+        ordering = ['day']
+
+    def __str__(self):
+        return f'Basin climate {self.day}'
+
+
 class DroughtGridForecast(models.Model):
     """One published gridded SPEI forecast run (issue month = last complete data month)."""
     issue_month = models.DateField(unique=True)
