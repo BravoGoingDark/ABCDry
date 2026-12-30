@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.utils.functional import SimpleLazyObject
 from django.utils.translation import gettext as _
@@ -29,6 +30,7 @@ def navbar(request):
     """
     regions = SimpleLazyObject(lambda: list(Region.objects.order_by("name")))
     return {
+        "allow_signup": settings.ALLOW_SIGNUP,
         "navbar_regions": SimpleLazyObject(lambda: _country_options(regions)),
         "navbar_default_region": SimpleLazyObject(lambda: _default_region(regions)),
         "navbar_lakes_json": SimpleLazyObject(lambda: json.dumps(_navbar_lakes(), cls=DjangoJSONEncoder)),

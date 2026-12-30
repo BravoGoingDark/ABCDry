@@ -1,3 +1,4 @@
+import io
 from datetime import date, timedelta
 from datetime import datetime, timezone as dt_timezone
 import json
@@ -1538,6 +1539,19 @@ class MobileTokenLoginTests(TestCase):
         self.assertEqual(self.app.get('/farmer/api/me/', **auth).json()['user']['username'], 'newfarmer')
         # the same account then signs in like any other
         self.assertEqual(self.login('newfarmer', 'olive-123').status_code, 200)
+
+    def test_signup_can_be_closed(self):
+        from django.contrib.auth.models import User
+        web = {'username': 'webby', 'phone': '20123456', 'password1': 'Str0ng-pass-9', 'password2': 'Str0ng-pass-9'}
+        before = User.objects.count()
+        with self.settings(ALLOW_SIGNUP=False):
+            self.assertEqual(self.signup().status_code, 403)
+            for r in (self.client.get('/signup/'), self.client.post('/signup/', web)):
+                self.assertRedirects(r, '/login/')
+            self.assertNotContains(self.client.get('/'), 'href="/signup/"')
+        self.assertEqual(User.objects.count(), before)
+        self.assertContains(self.client.get('/'), 'href="/signup/"')
+        self.assertEqual(self.client.get('/signup/').status_code, 200)
 
     def test_signup_uses_the_website_rules(self):
         taken = self.signup(username='MOBI')
@@ -3403,3 +3417,41 @@ class AssistantScopeNoteTests(TestCase):
 
 def tearDownModule():
     _region_weather.stop()
+
+
+class BackupDbCommandTests(TestCase):
+    """manage.py backup_db: consistent copy, old copies removed, only its own files."""
+
+    def test_backup_is_readable_and_old_ones_are_pruned(self):
+        import sqlite3
+        import tempfile
+        from contextlib import closing
+        from pathlib import Path
+        from django.conf import settings
+        from django.core.management import call_command
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'live.sqlite3'
+            with closing(sqlite3.connect(source)) as con:
+                con.execute('CREATE TABLE farm (name TEXT)')
+                con.execute("INSERT INTO farm VALUES ('Ichkeul')")
+                con.commit()
+            out = Path(tmp) / 'copies'
+            out.mkdir()
+            (out / 'other.sqlite3').write_text('not ours')
+            fake = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': str(source)}}
+            with mock.patch.object(settings, 'DATABASES', fake):
+                for _ in range(3):
+                    call_command('backup_db', to=str(out), keep=2, verbosity=0, stdout=io.StringIO())
+            copies = sorted(out.glob('apwrs-*.sqlite3'))
+            self.assertEqual(len(copies), 2)
+            self.assertTrue((out / 'other.sqlite3').exists())
+            self.assertEqual(list(out.glob('*.partial')), [])
+            with closing(sqlite3.connect(copies[-1])) as con:
+                self.assertEqual(con.execute('SELECT name FROM farm').fetchone()[0], 'Ichkeul')
+
+    def test_refuses_other_databases(self):
+        from django.conf import settings
+        from django.core.management import CommandError, call_command
+        with mock.patch.object(settings, 'DATABASES', {'default': {'ENGINE': 'django.db.backends.postgresql'}}):
+            with self.assertRaises(CommandError):
+                call_command('backup_db', to='unused')

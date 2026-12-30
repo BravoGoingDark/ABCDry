@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
@@ -73,6 +74,10 @@ def signup_view(request):
     """
     if request.user.is_authenticated:
         return redirect(_home_for(request.user))
+
+    if not settings.ALLOW_SIGNUP:
+        messages.info(request, _('Sign-up is closed. Please contact the administrator to get an account.'))
+        return redirect('dashboard:login')
 
     if request.method == 'POST':
         form = FarmerSignupForm(request.POST)

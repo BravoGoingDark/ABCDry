@@ -126,6 +126,10 @@ else:
         }
     }
 
+# SQLite: wait for a scheduled update to finish saving instead of failing at once.
+if DATABASES['default']['ENGINE'] == 'django.db.backends.sqlite3':
+    DATABASES['default'].setdefault('OPTIONS', {})['timeout'] = 30
+
 # Use PostGIS if PostgreSQL is configured
 if os.getenv('DB_ENGINE') == 'django.contrib.gis.db.backends.postgis':
     DATABASES['default']['ENGINE'] = 'django.contrib.gis.db.backends.postgis'
@@ -192,6 +196,10 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # URL to redirect users for login (ensure Django uses our custom login page)
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'
+
+# Farmer self-registration (website /signup/ and the mobile app). Set to 0 to
+# close it: accounts are then created by an administrator only.
+ALLOW_SIGNUP = os.getenv('ALLOW_SIGNUP', '1').strip().lower() not in ('0', 'false', 'no', 'off')
 
 
 # ============== REST FRAMEWORK CONFIGURATION ==============

@@ -7,6 +7,8 @@ rem Output is appended to logs\daily_update.log.
 
 cd /d "%~dp0.."
 set "PY=C:\Users\Taha\AppData\Local\Programs\Python\Python311\python.exe"
+rem On any other PC, use the project's own virtual environment.
+if not exist "%PY%" set "PY=%CD%\.venv\Scripts\python.exe"
 set "PYTHONIOENCODING=utf-8"
 if not exist logs mkdir logs
 

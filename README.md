@@ -55,3 +55,13 @@ python manage.py build_drought_grid       # basin climate grid + SPEI scenario f
 python manage.py sync_smartfarm           # new SmartFarm soil-probe readings
 python manage.py warm_map_layers          # prepare today's analysis-map layers (NDVI, NDWI, temperature, rain, SPI)
 ```
+
+### Hosting on a Windows PC
+
+In PowerShell as administrator, once `.env`, `.venv` and the database are ready:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\host\setup_host.ps1 -Domain my-name.ngrok-free.dev
+```
+
+This starts the site and the ngrok link with Windows, and schedules the data updates and a daily database backup. Set `ALLOW_SIGNUP=0` in `.env` to close public registration.

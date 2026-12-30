@@ -271,7 +271,11 @@ def mobile_signup_api(request):
     """
     from django.utils.translation import gettext as _
     from rest_framework.authtoken.models import Token
+    from django.conf import settings
     from ..forms import FarmerSignupForm
+    if not settings.ALLOW_SIGNUP:
+        return JsonResponse(
+            {'error': _('Sign-up is closed. Please contact the administrator to get an account.')}, status=403)
     data = _json_body(request)
     if data is None:
         return JsonResponse({'error': _('Invalid JSON.')}, status=400)

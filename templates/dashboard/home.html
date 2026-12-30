@@ -143,9 +143,9 @@
             <a class="hover:text-on-surface transition-colors" href="#basin">{% trans "Study Basin" %}</a>
         </nav>
         <div class="shrink-0 flex items-center gap-2">
-        <a href="{% url 'dashboard:signup' %}" class="shrink-0 hidden sm:inline-flex items-center px-3 py-2 font-headline font-bold text-[13px] text-on-surface-variant hover:text-primary transition-colors">
+        {% if allow_signup %}<a href="{% url 'dashboard:signup' %}" class="shrink-0 hidden sm:inline-flex items-center px-3 py-2 font-headline font-bold text-[13px] text-on-surface-variant hover:text-primary transition-colors">
             {% trans "Sign up" %}
-        </a>
+        </a>{% endif %}
         <a href="{% url 'dashboard:login' %}" class="shrink-0 inline-flex items-center gap-1.5 bg-white text-primary border border-outline-variant px-4 py-2 rounded-lg font-headline font-bold text-[13px] shadow-sm hover:border-primary hover:bg-surface-container-low transition-colors">
             {% trans "Sign in" %}
             <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
@@ -178,9 +178,9 @@
                         {% trans "Access the platform" %}
                         <span class="material-symbols-outlined text-[20px] group-hover:translate-x-0.5 transition-transform">arrow_forward</span>
                     </a>
-                    <a href="{% url 'dashboard:signup' %}" class="inline-flex items-center gap-2 bg-white text-primary border border-outline-variant px-6 py-3.5 rounded-lg font-headline font-bold text-sm shadow-sm hover:border-primary transition-colors">
+                    {% if allow_signup %}<a href="{% url 'dashboard:signup' %}" class="inline-flex items-center gap-2 bg-white text-primary border border-outline-variant px-6 py-3.5 rounded-lg font-headline font-bold text-sm shadow-sm hover:border-primary transition-colors">
                         {% trans "Sign up as a farmer" %}
-                    </a>
+                    </a>{% endif %}
                     <a href="#concept" class="inline-flex items-center gap-1.5 font-headline font-semibold text-sm text-on-surface-variant hover:text-on-surface transition-colors">
                         {% trans "See how it works" %}
                         <span class="material-symbols-outlined text-[18px]">south</span>
