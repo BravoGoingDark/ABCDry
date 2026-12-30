@@ -55,6 +55,8 @@ class LoginRequiredMiddleware:
             # cannot follow a login redirect, so an expired session would
             # otherwise blank the map.
             '/api/tiles/',
+            # Forgotten password: used by people who cannot sign in.
+            '/password-reset/',
         ]
         # exact paths that should be exempt (no prefix matching)
         self.exact_exempt = {'/'}
@@ -141,7 +143,7 @@ class FarmerScopeMiddleware:
     Runs after LoginRequiredMiddleware, so request.user is resolved.
     """
 
-    ALLOWED_PREFIXES = ('/farmer/', '/assistant/chat/', '/logout/', '/i18n/',
+    ALLOWED_PREFIXES = ('/password-reset/', '/farmer/', '/assistant/chat/', '/logout/', '/i18n/',
                         '/api/tiles/', '/favicon.ico')
 
     def __init__(self, get_response):

@@ -201,6 +201,20 @@ LOGIN_REDIRECT_URL = '/'
 # close it: accounts are then created by an administrator only.
 ALLOW_SIGNUP = os.getenv('ALLOW_SIGNUP', '1').strip().lower() not in ('0', 'false', 'no', 'off')
 
+# ============== EMAIL (password reset) ==============
+# Off until EMAIL_HOST_USER and EMAIL_HOST_PASSWORD are set: the login page then
+# tells people to contact the administrator instead.
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT') or 587)
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '').strip()
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '').strip()
+EMAIL_USE_SSL = EMAIL_PORT == 465
+EMAIL_USE_TLS = not EMAIL_USE_SSL
+EMAIL_TIMEOUT = 20
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER or 'webmaster@localhost'
+PASSWORD_RESET_ENABLED = bool(EMAIL_HOST_USER and EMAIL_HOST_PASSWORD)
+PASSWORD_RESET_TIMEOUT = 60 * 60  # the emailed link works for one hour
+
 
 # ============== REST FRAMEWORK CONFIGURATION ==============
 REST_FRAMEWORK = {

@@ -3,10 +3,12 @@ from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
 from django.contrib.auth.models import User
+from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetView
+from django.urls import reverse_lazy
 from django.utils.translation import gettext as _
 
 from ..forms import FarmerSignupForm
-from ..services import login_throttle
+from ..services import login_throttle, password_reset
 
 
 def _home_for(user):
@@ -99,3 +101,56 @@ def logout_view(request):
     auth_logout(request)
     messages.info(request, _('You have been logged out.'))
     return redirect('dashboard:login')
+
+
+class ResetRequestView(PasswordResetView):
+    """Ask for a reset link. The answer never says whether the account exists."""
+    template_name = 'dashboard/password_reset.html'
+    form_class = password_reset.ResetRequestForm
+    email_template_name = 'dashboard/email/password_reset.txt'
+    subject_template_name = 'dashboard/email/password_reset_subject.txt'
+    success_url = reverse_lazy('dashboard:password_reset_sent')
+    extra_context = {'step': 'request'}
+
+    def dispatch(self, request, *args, **kwargs):
+        if not settings.PASSWORD_RESET_ENABLED:
+            messages.info(request, _('Password reset by email is not available. Contact your platform administrator.'))
+            return redirect('dashboard:login')
+        return super().dispatch(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        if not password_reset.allowed(form.cleaned_data['email']):
+            return redirect(self.success_url)
+        # The proxy in front (ngrok, Render) speaks https, but this server may
+        # only see http; the link must still be https.
+        host = self.request.get_host().rsplit(':', 1)[0]
+        form.save(
+            request=self.request,
+            use_https=self.request.is_secure() or not (settings.DEBUG or host in ('localhost', '127.0.0.1')),
+            from_email=self.from_email,
+            email_template_name=self.email_template_name,
+            subject_template_name=self.subject_template_name,
+            token_generator=self.token_generator,
+        )
+        return redirect(self.success_url)
+
+
+def password_reset_sent_view(request):
+    return render(request, 'dashboard/password_reset.html', {'step': 'sent'})
+
+
+class ResetConfirmView(PasswordResetConfirmView):
+    """Choose the new password from the emailed link."""
+    template_name = 'dashboard/password_reset.html'
+    success_url = reverse_lazy('dashboard:login')
+    extra_context = {'step': 'confirm'}
+
+    def form_valid(self, form):
+        from rest_framework.authtoken.models import Token
+        response = super().form_valid(form)
+        # Browser sessions end by themselves when the password changes; the
+        # phone app's token does not.
+        Token.objects.filter(user=self.user).delete()
+        login_throttle.succeeded(self.user.get_username())
+        messages.success(self.request, _('Your password has been changed. You can now sign in.'))
+        return response

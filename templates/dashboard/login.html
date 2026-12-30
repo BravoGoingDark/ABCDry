@@ -224,7 +224,7 @@
                 </form>
 
                 <p class="mt-10 pt-6 border-t border-outline-variant/70 text-xs text-on-surface-variant leading-relaxed text-center">
-                    {% trans "Forgot your password?" %} {% trans "Contact your platform administrator." %}
+                    {% if password_reset_enabled %}<a class="font-semibold text-secondary hover:underline" href="{% url 'dashboard:password_reset' %}">{% trans "Forgot your password?" %}</a>{% else %}{% trans "Forgot your password?" %} {% trans "Contact your platform administrator." %}{% endif %}
                 </p>
             </section>
         </div>

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import farmer_views
+from .views import auth_views, farmer_views
 from .views import sentinel_views
 from .views import (
     dashboard_view, 
@@ -97,6 +97,10 @@ urlpatterns = [
     path("login/", login_view, name="login"),
     path("signup/", signup_view, name="signup"),
     path("logout/", logout_view, name="logout"),
+    path("password-reset/", auth_views.ResetRequestView.as_view(), name="password_reset"),
+    path("password-reset/sent/", auth_views.password_reset_sent_view, name="password_reset_sent"),
+    path("password-reset/<uidb64>/<token>/", auth_views.ResetConfirmView.as_view(),
+         name="password_reset_confirm"),
     # Compatibility: Django's default login redirect
     path("accounts/login/", login_view, name="accounts_login"),
     path("api/drought-prediction/", drought_prediction_api, name="drought_prediction_api"),

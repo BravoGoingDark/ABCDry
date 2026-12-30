@@ -3455,3 +3455,76 @@ class BackupDbCommandTests(TestCase):
         with mock.patch.object(settings, 'DATABASES', {'default': {'ENGINE': 'django.db.backends.postgresql'}}):
             with self.assertRaises(CommandError):
                 call_command('backup_db', to='unused')
+
+
+@override_settings(PASSWORD_RESET_ENABLED=True, DEFAULT_FROM_EMAIL='apwrs@example.com')
+class PasswordResetTests(TestCase):
+    """Forgotten password: emailed link, one use, no account probing."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user = get_user_model().objects.create_user('nour', 'nour@example.com', 'Old-pass-77x')
+        p = mock.patch('dashboard.services.password_reset.in_background', lambda f, *a: f(*a))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def ask(self, email):
+        return self.client.post('/password-reset/', {'email': email})
+
+    def link(self):
+        from django.core import mail
+        return re.search(r'https?://[^/]+(/password-reset/\S+)', mail.outbox[-1].body).group(1)
+
+    def test_full_reset(self):
+        from rest_framework.authtoken.models import Token
+        Token.objects.create(user=self.user)
+        self.assertRedirects(self.ask('NOUR@example.com'), '/password-reset/sent/')
+        link = self.link()
+        page = self.client.get(link, follow=True)
+        self.assertContains(page, 'name="new_password1"')
+        weak = self.client.post(page.request['PATH_INFO'], {'new_password1': '12345', 'new_password2': '12345'})
+        self.assertEqual(weak.status_code, 200)
+        self.assertContains(weak, 'role="alert"')
+        done = self.client.post(page.request['PATH_INFO'],
+                                {'new_password1': 'Brand-new-42z', 'new_password2': 'Brand-new-42z'})
+        self.assertRedirects(done, '/login/')
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('Brand-new-42z'))
+        self.assertFalse(Token.objects.filter(user=self.user).exists())
+        self.assertNotContains(self.client.get(link, follow=True), 'name="new_password1"')
+
+    def test_same_answer_and_no_mail_for_unknown_inactive_or_placeholder(self):
+        from django.core import mail
+        users = get_user_model().objects
+        users.create_user('off', 'off@example.com', 'Old-pass-77x', is_active=False)
+        users.create_superuser('boss', 'admin@abcdry.com', 'Old-pass-77x')
+        for email in ('nobody@example.com', 'off@example.com', 'admin@abcdry.com'):
+            self.assertRedirects(self.ask(email), '/password-reset/sent/')
+        self.assertEqual(mail.outbox, [])
+
+    def test_limited_per_address(self):
+        from django.core import mail
+        for _ in range(6):
+            self.assertRedirects(self.ask('nour@example.com'), '/password-reset/sent/')
+        self.assertEqual(len(mail.outbox), 3)
+
+    def test_mail_server_failure_is_hidden(self):
+        with mock.patch('django.core.mail.EmailMultiAlternatives.send', side_effect=OSError('down')), \
+                self.assertLogs('dashboard.services.password_reset', 'ERROR'):
+            self.assertRedirects(self.ask('nour@example.com'), '/password-reset/sent/')
+
+    def test_link_is_https_behind_the_proxy_and_translated(self):
+        from django.core import mail
+        with self.settings(DEBUG=False, ALLOWED_HOSTS=['x.ngrok-free.dev']):
+            self.client.post('/password-reset/', {'email': 'nour@example.com'},
+                             HTTP_HOST='x.ngrok-free.dev', HTTP_ACCEPT_LANGUAGE='fr')
+        self.assertIn('https://x.ngrok-free.dev/password-reset/', mail.outbox[0].body)
+        self.assertIn('mot de passe', mail.outbox[0].subject)
+
+    def test_off_without_a_mail_account(self):
+        with self.settings(PASSWORD_RESET_ENABLED=False):
+            self.assertRedirects(self.client.get('/password-reset/'), '/login/')
+            self.assertNotContains(self.client.get('/login/'), 'href="/password-reset/"')
+        self.assertContains(self.client.get('/login/'), 'href="/password-reset/"')

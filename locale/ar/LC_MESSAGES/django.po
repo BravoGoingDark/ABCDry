@@ -3993,6 +3993,93 @@ msgstr ""
 msgid "Tunisia"
 msgstr "تونس"
 
+msgid "Sign-up is closed. Please contact the administrator to get an account."
+msgstr "التسجيل مغلق. يرجى الاتصال بالمسؤول للحصول على حساب."
+
+msgid ""
+"Password reset by email is not available. Contact your platform "
+"administrator."
+msgstr ""
+"إعادة تعيين كلمة المرور عبر البريد الإلكتروني غير متاحة. اتصل بمسؤول المنصة."
+
+msgid "Your password has been changed. You can now sign in."
+msgstr "تم تغيير كلمة المرور. يمكنك الآن تسجيل الدخول."
+
+msgid "Reset your APWRS password"
+msgstr "إعادة تعيين كلمة مرور APWRS"
+
+msgid "Someone asked to reset the password of your APWRS account."
+msgstr "طلب شخص ما إعادة تعيين كلمة مرور حسابك في APWRS."
+
+msgid ""
+"Open this link to choose a new password. It works once and expires after one"
+" hour:"
+msgstr ""
+"افتح هذا الرابط لاختيار كلمة مرور جديدة. يعمل مرة واحدة وتنتهي صلاحيته بعد "
+"ساعة:"
+
+msgid "If it was not you, ignore this message: your password has not changed."
+msgstr "إذا لم تكن أنت من طلب ذلك، فتجاهل هذه الرسالة: لم تتغير كلمة مرورك."
+
+msgid "Reset your password"
+msgstr "إعادة تعيين كلمة المرور"
+
+msgid ""
+"Enter the email address of your account. We will send you a link to choose a"
+" new password."
+msgstr ""
+"أدخل عنوان البريد الإلكتروني لحسابك. سنرسل إليك رابطًا لاختيار كلمة مرور "
+"جديدة."
+
+msgid "Send the link"
+msgstr "إرسال الرابط"
+
+msgid "Check your email"
+msgstr "تحقق من بريدك الإلكتروني"
+
+msgid ""
+"If an account uses this address, a link is on its way. It works for one "
+"hour. Check the spam folder too."
+msgstr ""
+"إذا كان هناك حساب يستخدم هذا العنوان، فالرابط في طريقه إليك. وهو صالح لمدة "
+"ساعة. تحقق أيضًا من مجلد الرسائل غير المرغوب فيها."
+
+msgid ""
+"No message? Your account may have no email address: contact your platform "
+"administrator."
+msgstr ""
+"لم تصلك رسالة؟ قد لا يحتوي حسابك على عنوان بريد إلكتروني: اتصل بمسؤول "
+"المنصة."
+
+msgid "Choose a new password"
+msgstr "اختر كلمة مرور جديدة"
+
+msgid ""
+"Use at least 8 characters, not only numbers, and not a common password."
+msgstr ""
+"استخدم 8 أحرف على الأقل، وليس أرقامًا فقط، وتجنب كلمات المرور الشائعة."
+
+msgid "New password"
+msgstr "كلمة المرور الجديدة"
+
+msgid "Confirm password"
+msgstr "تأكيد كلمة المرور"
+
+msgid "Save the new password"
+msgstr "حفظ كلمة المرور الجديدة"
+
+msgid "This link no longer works"
+msgstr "لم يعد هذا الرابط يعمل"
+
+msgid "It was already used or has expired. Ask for a new one."
+msgstr "تم استخدامه من قبل أو انتهت صلاحيته. اطلب رابطًا جديدًا."
+
+msgid "Ask for a new link"
+msgstr "طلب رابط جديد"
+
+msgid "Back to sign in"
+msgstr "العودة إلى تسجيل الدخول"
+
 msgid "Sowing / planting"
 msgstr "الزرع / الغراسة"
 

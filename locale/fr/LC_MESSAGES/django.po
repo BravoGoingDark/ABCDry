@@ -2123,6 +2123,102 @@ msgstr ""
 msgid "Tunisia"
 msgstr "Tunisie"
 
+msgid "Sign-up is closed. Please contact the administrator to get an account."
+msgstr ""
+"Les inscriptions sont fermées. Contactez l’administrateur pour obtenir un "
+"compte."
+
+msgid ""
+"Password reset by email is not available. Contact your platform "
+"administrator."
+msgstr ""
+"La réinitialisation du mot de passe par e-mail n’est pas disponible. "
+"Contactez l’administrateur de la plateforme."
+
+msgid "Your password has been changed. You can now sign in."
+msgstr ""
+"Votre mot de passe a été modifié. Vous pouvez maintenant vous connecter."
+
+msgid "Reset your APWRS password"
+msgstr "Réinitialiser votre mot de passe APWRS"
+
+msgid "Someone asked to reset the password of your APWRS account."
+msgstr ""
+"Une demande de réinitialisation du mot de passe de votre compte APWRS a été "
+"faite."
+
+msgid ""
+"Open this link to choose a new password. It works once and expires after one"
+" hour:"
+msgstr ""
+"Ouvrez ce lien pour choisir un nouveau mot de passe. Il ne fonctionne qu’une"
+" fois et expire au bout d’une heure :"
+
+msgid "If it was not you, ignore this message: your password has not changed."
+msgstr ""
+"Si ce n’était pas vous, ignorez ce message : votre mot de passe n’a pas "
+"changé."
+
+msgid "Reset your password"
+msgstr "Réinitialiser votre mot de passe"
+
+msgid ""
+"Enter the email address of your account. We will send you a link to choose a"
+" new password."
+msgstr ""
+"Saisissez l’adresse e-mail de votre compte. Nous vous enverrons un lien pour"
+" choisir un nouveau mot de passe."
+
+msgid "Send the link"
+msgstr "Envoyer le lien"
+
+msgid "Check your email"
+msgstr "Consultez votre messagerie"
+
+msgid ""
+"If an account uses this address, a link is on its way. It works for one "
+"hour. Check the spam folder too."
+msgstr ""
+"Si un compte utilise cette adresse, un lien vient d’être envoyé. Il est "
+"valable une heure. Vérifiez aussi les courriers indésirables."
+
+msgid ""
+"No message? Your account may have no email address: contact your platform "
+"administrator."
+msgstr ""
+"Pas de message ? Votre compte n’a peut-être pas d’adresse e-mail : contactez"
+" l’administrateur de la plateforme."
+
+msgid "Choose a new password"
+msgstr "Choisissez un nouveau mot de passe"
+
+msgid ""
+"Use at least 8 characters, not only numbers, and not a common password."
+msgstr ""
+"Utilisez au moins 8 caractères, pas uniquement des chiffres, et évitez les "
+"mots de passe courants."
+
+msgid "New password"
+msgstr "Nouveau mot de passe"
+
+msgid "Confirm password"
+msgstr "Confirmer le mot de passe"
+
+msgid "Save the new password"
+msgstr "Enregistrer le nouveau mot de passe"
+
+msgid "This link no longer works"
+msgstr "Ce lien ne fonctionne plus"
+
+msgid "It was already used or has expired. Ask for a new one."
+msgstr "Il a déjà été utilisé ou a expiré. Demandez-en un nouveau."
+
+msgid "Ask for a new link"
+msgstr "Demander un nouveau lien"
+
+msgid "Back to sign in"
+msgstr "Retour à la connexion"
+
 msgid "Sowing / planting"
 msgstr "Semis / plantation"
 

@@ -16,7 +16,10 @@ exit /b 2
 
 :weekly
 "%PY%" manage.py backfill_rs_monthly >> logs\host_jobs.log 2>&1
-"%PY%" manage.py build_drought_grid --no-verify >> logs\host_jobs.log 2>&1
+rem First week of the month: also re-measure the accuracy scores (slower).
+set "VERIFY=--no-verify"
+"%PY%" -c "import datetime, sys; sys.exit(datetime.date.today().day > 7)" && set "VERIFY="
+"%PY%" manage.py build_drought_grid %VERIFY% >> logs\host_jobs.log 2>&1
 exit /b %errorlevel%
 
 :backup

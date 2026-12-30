@@ -31,6 +31,7 @@ def navbar(request):
     regions = SimpleLazyObject(lambda: list(Region.objects.order_by("name")))
     return {
         "allow_signup": settings.ALLOW_SIGNUP,
+        "password_reset_enabled": settings.PASSWORD_RESET_ENABLED,
         "navbar_regions": SimpleLazyObject(lambda: _country_options(regions)),
         "navbar_default_region": SimpleLazyObject(lambda: _default_region(regions)),
         "navbar_lakes_json": SimpleLazyObject(lambda: json.dumps(_navbar_lakes(), cls=DjangoJSONEncoder)),

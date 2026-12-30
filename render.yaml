@@ -22,8 +22,6 @@ services:
         value: "https://abcdry-1.onrender.com,https://abcdry.onrender.com,https://*.onrender.com"
       - key: DJANGO_SUPERUSER_USERNAME
         value: "admin"
-      - key: DJANGO_SUPERUSER_EMAIL
-        value: "admin@abcdry.com"
       - key: DJANGO_SUPERUSER_PASSWORD
         generateValue: true
       # Secrets: set these values in the Render dashboard (never in git).

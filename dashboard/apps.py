@@ -12,7 +12,7 @@ def create_default_superuser(sender, **kwargs):
     if User.objects.filter(is_superuser=True).exists():
         return
     username = os.getenv('DJANGO_SUPERUSER_USERNAME', 'admin')
-    email = os.getenv('DJANGO_SUPERUSER_EMAIL', 'admin@abcdry.com')
+    email = os.getenv('DJANGO_SUPERUSER_EMAIL', '')
     password = os.getenv('DJANGO_SUPERUSER_PASSWORD')
     # The built-in fallback password is public (it is in this file), so it is
     # only used for local development. Anywhere else, without
