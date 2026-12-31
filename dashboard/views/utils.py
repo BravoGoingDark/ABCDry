@@ -1,6 +1,11 @@
 import math
+import re
 import datetime
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -25,6 +30,10 @@ from ..models import (
     AgriculturalMetrics,
     RemoteSensingMetrics,
     HydrologyMetrics,
+    GridCellClimate,
+    BasinDailyClimate,
+    SoilProbeReading,
+    DroughtGridForecast,
 )
 
 
@@ -235,6 +244,68 @@ METRIC_BROWSER_CONFIGS = {
 }
 
 
+# Filled by the automatic updates. Shown on the metrics page but kept out of
+# METRIC_BROWSER_CONFIGS on purpose: the edit and delete views (also "Delete
+# All Data") act on that dictionary only, so these can never be erased there.
+# columns: (header, attribute path, decimals or None).
+VIEW_ONLY_BROWSER_CONFIGS = {
+    "grid_climate": {
+        "title": "Basin Grid Climate (monthly)",
+        "model": GridCellClimate,
+        "order_by": ("-month", "cell"),
+        "date_field": "month",
+        "basin_only": True,
+        "columns": (
+            ("Grid Cell", "cell", None), ("Month", "month", None), ("Rain (mm)", "precip_mm", 1),
+            ("Tmax (°C)", "tmax_c", 1), ("Tmin (°C)", "tmin_c", 1), ("Tmean (°C)", "tmean_c", 1),
+            ("Dew Point (°C)", "tdew_c", 1), ("Wind 10 m (m/s)", "wind_ms", 1),
+            ("Solar (MJ/m²/day)", "solar_mj", 1), ("Soil Moisture (m³/m³)", "soil_moisture", 3),
+            ("ERA5 Rain (mm)", "precip_era5_mm", 1), ("Provisional Rain", "provisional", None),
+        ),
+    },
+    "daily_climate": {
+        "title": "Basin Climate (daily)",
+        "model": BasinDailyClimate,
+        "order_by": ("-day",),
+        "date_field": "day",
+        "basin_only": True,
+        "columns": (
+            ("Day", "day", None), ("Rain (mm)", "rain_mm", 1), ("Rain Source", "rain_source", None),
+            ("Tmax (°C)", "tmax_c", 1), ("Tmin (°C)", "tmin_c", 1), ("Tmean (°C)", "tmean_c", 1),
+            ("Humidity (%)", "rh_pct", 0), ("Wind 10 m (m/s)", "wind_ms", 1),
+            ("Solar (MJ/m²/day)", "solar_mj", 1), ("ET0 (mm)", "et0_mm", 1),
+            ("Soil Moisture (m³/m³)", "soil_moisture", 3), ("Weather Source", "weather_source", None),
+        ),
+    },
+    "soil_probe": {
+        "title": "Soil Probe Readings",
+        "model": SoilProbeReading,
+        "select_related": ("sensor",),
+        "order_by": ("-measured_at", "-id"),
+        "date_field": "measured_at",
+        "region_path": "sensor__region_id",
+        "columns": (
+            ("Probe", "sensor__name", None), ("Measured At", "measured_at", None),
+            ("Moisture, Shallow (%)", "moisture_1", 1), ("Moisture, Middle (%)", "moisture_2", 1),
+            ("Moisture, Deep (%)", "moisture_3", 1), ("Soil Temperature (°C)", "soil_temp_c", 1),
+        ),
+    },
+    "grid_forecast": {
+        "title": "Drought Forecast Runs",
+        "model": DroughtGridForecast,
+        "order_by": ("-issue_month",),
+        "date_field": "issue_month",
+        "basin_only": True,
+        "columns": (
+            ("Issue Month", "issue_month", None), ("Generated At", "generated_at", None),
+            ("Model Version", "model_version", None),
+        ),
+    },
+}
+
+BROWSER_PAGE_SIZE = 25
+
+
 # ============== REFERENCE DATA SEEDING ==============
 
 def _seed_reference_data():
@@ -412,21 +483,148 @@ def _build_browser_row(obj):
     }
 
 
-def _build_browser_section(key, config):
-    total_count = config["model"].objects.count()
-    queryset = config["model"].objects.select_related(*config["select_related"]).order_by("-id")[:25]
-    rows = [_build_browser_row(obj) for obj in queryset]
+def _browser_filters(params):
+    """The metrics page filters from the query string; invalid values are ignored."""
+    def number(name):
+        text = params.get(name, "")
+        return int(text) if text.isascii() and text.isdigit() and len(text) < 10 else None
+
+    point = None
+    try:
+        lat, lon = (Decimal(part) for part in params.get("point", "").split(","))
+        if abs(lat) <= 90 and abs(lon) <= 180:
+            point = (lat, lon)
+    except (ValueError, InvalidOperation):
+        pass
+    table = params.get("table", "")
+    known = table in METRIC_BROWSER_CONFIGS or table in VIEW_ONLY_BROWSER_CONFIGS
     return {
+        "table": table if known else "",
+        "region": number("region"),
+        "year": ObservationYear.objects.filter(pk=number("year") or 0).first(),
+        "crop": number("crop"),
+        "point": point,
+        "q": params.get("q", "").replace("\x00", "").strip()[:100],
+    }
+
+
+def _browser_search(queryset, paths, text):
+    match = Q()
+    for path in paths:
+        match |= Q(**{f"{path}__icontains": text})
+    return queryset.filter(match)
+
+
+def _filter_entered_rows(queryset, model, filters):
+    names = {field.name for field in model._meta.fields}
+    if filters["region"]:
+        queryset = queryset.filter(region_id=filters["region"])
+    if filters["year"]:
+        queryset = queryset.filter(year=filters["year"])
+    if filters["crop"]:
+        queryset = queryset.filter(crop_id=filters["crop"]) if "crop" in names else queryset.none()
+    if filters["point"]:
+        queryset = queryset.filter(latitude=filters["point"][0], longitude=filters["point"][1])
+    if filters["q"]:
+        related = {"region": "region__name", "year": "year__label", "crop": "crop__name",
+                   "irrigation_method": "irrigation_method__name", "created_by": "created_by__username"}
+        paths = [related.get(field.name, field.name) for field in model._meta.fields
+                 if field.name in related or not field.is_relation]
+        queryset = _browser_search(queryset, paths, filters["q"])
+    return queryset
+
+
+def _filter_view_only_rows(queryset, config, filters):
+    from ..services import basin_climate
+
+    if filters["crop"] or filters["point"]:      # these tables have neither
+        return queryset.none()
+    if filters["region"]:
+        if config.get("basin_only"):
+            region = Region.objects.filter(pk=filters["region"]).first()
+            if region is None or not basin_climate.covers(region):
+                return queryset.none()
+        else:
+            queryset = queryset.filter(**{config["region_path"]: filters["region"]})
+    if filters["year"]:
+        # Labels are a year ("2024") or a span ("2020 - 2024").
+        years = re.findall(r"\d{4}", filters["year"].label)
+        if not years:
+            return queryset.none()
+        queryset = queryset.filter(**{f"{config['date_field']}__year__gte": int(years[0]),
+                                      f"{config['date_field']}__year__lte": int(years[-1])})
+    if filters["q"]:
+        queryset = _browser_search(queryset, [path for _header, path, _decimals in config["columns"]], filters["q"])
+    return queryset
+
+
+def _view_only_row(obj, columns):
+    values = []
+    for _header, path, decimals in columns:
+        value = obj
+        for part in path.split("__"):
+            value = getattr(value, part, None)
+        if isinstance(value, bool):
+            value = "Yes" if value else "No"
+        elif isinstance(value, datetime.datetime):
+            value = timezone.localtime(value).strftime("%Y-%m-%d %H:%M")
+        elif decimals is not None and value is not None:
+            value = f"{value:.{decimals}f}"
+        values.append(_metric_browser_value(value))
+    return {"pk": obj.pk, "values": values}
+
+
+def _build_browser_section(key, config, params, filters):
+    """One table of the metrics page: its total, and the page of matching rows
+    asked for by page_<key>."""
+    view_only = key in VIEW_ONLY_BROWSER_CONFIGS
+    model = config["model"]
+    queryset = model.objects.select_related(*config.get("select_related", ()))
+    if view_only:
+        queryset = _filter_view_only_rows(queryset, config, filters).order_by(*config["order_by"])
+    else:
+        queryset = _filter_entered_rows(queryset, model, filters).order_by("-id")
+    paginator = Paginator(queryset, BROWSER_PAGE_SIZE)
+    page = paginator.get_page(params.get(f"page_{key}"))
+
+    def link(number):
+        query = {name: value for name, value in params.items() if value}
+        query[f"page_{key}"] = number
+        return f"?{urlencode(query)}#{key}"
+
+    section = {
         "key": key,
         "title": config["title"],
-        "model_name": config["model"].__name__,
-        "headers": [field.verbose_name.title() for field in config["model"]._meta.fields],
-        "rows": rows,
-        "count": total_count,
-        "display_count": len(rows),
-        "add_url": reverse(config["add_url"]),
-        "export_url": reverse("dashboard:export_metrics", args=[config["export_type"]]),
+        "model_name": model.__name__,
+        "view_only": view_only,
+        "count": model.objects.count(),
+        "matches": paginator.count,
+        "page": page,
+        "pages": [(n, link(n) if isinstance(n, int) else "")
+                  for n in paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)],
+        "previous_url": link(page.number - 1) if page.has_previous() else "",
+        "next_url": link(page.number + 1) if page.has_next() else "",
     }
+    if view_only:
+        section["headers"] = [header for header, _path, _decimals in config["columns"]]
+        section["rows"] = [_view_only_row(obj, config["columns"]) for obj in page]
+    else:
+        section["headers"] = [field.verbose_name.title() for field in model._meta.fields]
+        section["rows"] = [_build_browser_row(obj) for obj in page]
+        section["add_url"] = reverse(config["add_url"])
+        section["export_url"] = reverse("dashboard:export_metrics", args=[config["export_type"]])
+    return section
+
+
+def _browser_points(region_id=None):
+    """Distinct "lat,lon" of the entered rows, for the Point filter."""
+    points = set()
+    for config in METRIC_BROWSER_CONFIGS.values():
+        rows = config["model"].objects.exclude(latitude=None).exclude(longitude=None)
+        if region_id:
+            rows = rows.filter(region_id=region_id)
+        points.update(rows.order_by().values_list("latitude", "longitude").distinct())
+    return [f"{lat:.6f},{lon:.6f}" for lat, lon in sorted(points)]
 
 
 # ============== RISK CALCULATION ==============

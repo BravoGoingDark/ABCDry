@@ -366,9 +366,9 @@
     "semantic_hash": ""
   },
   "dashboard/tests.py": {
-    "mtime": 1798627157.719417,
-    "seen": 1798627206.2122996,
-    "ast_hash": "3c21628430184628f669059c20bbdd74",
+    "mtime": 1798714604.9943173,
+    "seen": 1798714784.1044347,
+    "ast_hash": "ad33dc6b78d36e4a909cbc918800bba6",
     "semantic_hash": ""
   },
   "dashboard/urls.py": {
@@ -390,9 +390,9 @@
     "semantic_hash": ""
   },
   "dashboard/views/analytics_views.py": {
-    "mtime": 1798626394.2667334,
-    "seen": 1798626808.761128,
-    "ast_hash": "d22b52b38719c6a469b25215e1cd3b82",
+    "mtime": 1798714604.9884982,
+    "seen": 1798714784.1044347,
+    "ast_hash": "7a7d37f7cca1ecb96e0297527965616a",
     "semantic_hash": ""
   },
   "dashboard/views/auth_views.py": {
@@ -426,9 +426,9 @@
     "semantic_hash": ""
   },
   "dashboard/views/utils.py": {
-    "mtime": 1797850211.666286,
-    "seen": 1797850222.0044093,
-    "ast_hash": "6e1de7e3f4dcd57911e61da779ad4456",
+    "mtime": 1798714604.9869165,
+    "seen": 1798714784.105813,
+    "ast_hash": "6a001ba73e0625dab070b759ea5d8a45",
     "semantic_hash": ""
   },
   "locale/build_fr_mo.py": {
@@ -1644,9 +1644,9 @@
     "semantic_hash": ""
   },
   "templates/dashboard/metrics_browser.html": {
-    "mtime": 1798712193.8915374,
-    "seen": 1798712236.3326912,
-    "ast_hash": "1431f8fe617e86ae58982619c3cc7dd4",
+    "mtime": 1798714604.9906514,
+    "seen": 1798714784.105813,
+    "ast_hash": "ca6dc17da358c4364063c09667f62dd8",
     "semantic_hash": ""
   },
   "templates/dashboard/metrics_form.html": {
@@ -2004,9 +2004,9 @@
     "semantic_hash": ""
   },
   "static/dashboard/pwa/apple-touch-icon.png": {
-    "mtime": 1798712194.6622646,
-    "seen": 1798712236.3326912,
-    "ast_hash": "e74f4e3a45f8027261e95e26ccd511b3",
+    "mtime": 1798712246.5041933,
+    "seen": 1798712571.016347,
+    "ast_hash": "12965af9042b900c9116b88d7d995791",
     "semantic_hash": ""
   },
   "static/dashboard/pwa/favicon-32.png": {
@@ -2016,21 +2016,21 @@
     "semantic_hash": ""
   },
   "static/dashboard/pwa/icon-192.png": {
-    "mtime": 1798712194.5440598,
-    "seen": 1798712236.3326912,
-    "ast_hash": "63131cd8faafc68e305fb504d0a820c6",
+    "mtime": 1798712246.5051992,
+    "seen": 1798712571.016347,
+    "ast_hash": "55550bdabf973d8171272ad70fddb257",
     "semantic_hash": ""
   },
   "static/dashboard/pwa/icon-512.png": {
-    "mtime": 1798712194.6019218,
-    "seen": 1798712236.3326912,
-    "ast_hash": "6f321283b6ddcba0e64b22858d7abc4d",
+    "mtime": 1798712246.5066972,
+    "seen": 1798712571.016347,
+    "ast_hash": "425d68ec96e4656437b416ff2b345fca",
     "semantic_hash": ""
   },
   "static/dashboard/pwa/icon-maskable-512.png": {
-    "mtime": 1798712194.6546707,
-    "seen": 1798712236.3326912,
-    "ast_hash": "9e9cd73d6c1235989c18cc12b3635c14",
+    "mtime": 1798712246.5077393,
+    "seen": 1798712571.016347,
+    "ast_hash": "618414bbd64c6691ea3965157e7d736b",
     "semantic_hash": ""
   },
   "dashboard/management/commands/seed_render_data.py": {

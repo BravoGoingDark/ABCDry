@@ -61,6 +61,9 @@ from .utils import (
     _year_series,
     _year_months,
     METRIC_BROWSER_CONFIGS,
+    VIEW_ONLY_BROWSER_CONFIGS,
+    _browser_filters,
+    _browser_points,
     _build_browser_section,
     _get_region_stations,
 )
@@ -1338,15 +1341,28 @@ def historical_export_excel(request):
 
 
 def metrics_browser(request):
-    """Browse all metric tables with edit/delete actions and client-side filters."""
-    sections = [_build_browser_section(key, config) for key, config in METRIC_BROWSER_CONFIGS.items()]
+    """Browse every data table, page by page. Entered tables can be edited and
+    deleted; the ones filled automatically are view-only."""
+    filters = _browser_filters(request.GET)
+    configs = {**METRIC_BROWSER_CONFIGS, **VIEW_ONLY_BROWSER_CONFIGS}
+    sections = [_build_browser_section(key, config, request.GET, filters) for key, config in configs.items()]
+    filtering = any(value for name, value in filters.items() if name != "table")
+    filled = [section for section in sections if section["count"]]
+    shown = [section for section in filled
+             if filters["table"] in ("", section["key"]) and (section["matches"] or not filtering)]
     context = {
         "title": "View All Metrics",
-        "sections": sections,
+        "sections": shown,
+        "all_sections": sections,
+        "empty_sections": [section for section in sections
+                           if not section["count"] and not filtering and filters["table"] in ("", section["key"])],
+        "filters": filters,
+        "point": "{:.6f},{:.6f}".format(*filters["point"]) if filters["point"] else "",
+        "points": _browser_points(filters["region"]),
         "regions": Region.objects.order_by("name"),
         "years": ObservationYear.objects.order_by("-label"),
         "crops": CropType.objects.order_by("name"),
-        "section_count": len(sections),
+        "section_count": len(filled),
         "total_rows": sum(section["count"] for section in sections),
     }
     return render(request, "dashboard/metrics_browser.html", context)

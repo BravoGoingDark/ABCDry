@@ -3616,3 +3616,77 @@ class PasswordResetTests(TestCase):
             self.assertRedirects(self.client.get('/password-reset/'), '/login/')
             self.assertNotContains(self.client.get('/login/'), 'href="/password-reset/"')
         self.assertContains(self.client.get('/login/'), 'href="/password-reset/"')
+
+
+class MetricsBrowserTests(TestCase):
+    """View All Metrics: every table counted, every row reachable, automatic data view-only."""
+
+    URL = '/metrics/browser/'
+
+    def setUp(self):
+        from .models import GridCellClimate, Sensor, SoilProbeReading, UserProfile
+        self.user = get_user_model().objects.create_superuser('browser-admin', 'b@example.com', 'x')
+        UserProfile.objects.get_or_create(user=self.user)
+        self.client.force_login(self.user)
+        self.region = Region.objects.filter(name__iexact='ichkeul').first() or Region.objects.create(name='Ichkeul')
+        self.other = Region.objects.create(name='Elsewhere')
+        self.year = ObservationYear.objects.get_or_create(label='2024')[0]
+        RemoteSensingMetrics.objects.bulk_create([
+            RemoteSensingMetrics(region=self.region, year=self.year, measurement_date=date(2024, 1, 1) + timedelta(days=i),
+                                 latitude='37.063500', longitude='9.524500', ndvi='0.300') for i in range(60)])
+        GridCellClimate.objects.bulk_create([
+            GridCellClimate(cell=f'S{c:02d}', month=date(y, m, 1), precip_mm=10.04)
+            for c in (1, 2) for y in (2023, 2024) for m in range(1, 13)])
+        probe = Sensor.objects.create(name='Probe A', latitude=37, longitude=9, region=self.region)
+        SoilProbeReading.objects.create(sensor=probe, measured_at=datetime(2024, 5, 1, 8, tzinfo=dt_timezone.utc), moisture_1=21.5)
+
+    def get(self, **params):
+        response = self.client.get(self.URL, params)
+        self.assertEqual(response.status_code, 200)
+        return response, {s['key']: s for s in response.context['sections']}
+
+    def test_counts_every_table_and_names_the_empty_ones(self):
+        response, sections = self.get()
+        self.assertEqual(response.context['total_rows'], 60 + 48 + 1)
+        self.assertEqual(set(sections), {'remote_sensing', 'grid_climate', 'soil_probe'})
+        self.assertIn('climate', [s['key'] for s in response.context['empty_sections']])
+        self.assertContains(response, 'Tables with no entries')
+
+    def test_pages_reach_every_row_once(self):
+        for key, count in (('remote_sensing', 60), ('grid_climate', 48)):
+            _r, sections = self.get()
+            seen = []
+            for n in range(1, sections[key]['page'].paginator.num_pages + 1):
+                seen += [row['pk'] for row in self.get(**{f'page_{key}': n})[1][key]['rows']]
+            self.assertEqual((len(seen), len(set(seen))), (count, count))
+
+    def test_page_links_keep_the_filters(self):
+        _r, sections = self.get(region=self.region.pk, page_grid_climate=2)
+        self.assertIn(f'region={self.region.pk}', sections['remote_sensing']['next_url'])
+        self.assertIn('page_grid_climate=2', sections['remote_sensing']['next_url'])
+
+    def test_filters_search_all_rows_not_only_the_first_page(self):
+        _r, sections = self.get(q='2024-01-01')          # oldest row, on the last page
+        self.assertEqual(sections['remote_sensing']['matches'], 1)
+        self.assertEqual(sections['grid_climate']['matches'], 2)
+        self.assertEqual(self.get(q='Probe A')[1]['soil_probe']['matches'], 1)
+        self.assertEqual(self.get(year=self.year.pk)[1]['grid_climate']['matches'], 24)
+        self.assertEqual(set(self.get(point='37.063500,9.524500')[1]), {'remote_sensing'})
+        self.assertEqual(self.get(region=self.other.pk)[1], {})
+        self.assertEqual(set(self.get(table='soil_probe')[1]), {'soil_probe'})
+
+    def test_bad_parameters_are_ignored(self):
+        response, _s = self.get(region='x', year='99999999999', crop='-1', point='NaN,1', table='nope',
+                                page_remote_sensing='zz', q='<script>')
+        self.assertNotContains(response, 'value="<script>"')
+
+    def test_automatic_tables_cannot_be_edited_or_deleted(self):
+        from .models import GridCellClimate, SoilProbeReading
+        self.assertNotContains(self.client.get(self.URL, {'table': 'grid_climate'}), 'Delete Table')
+        pk = GridCellClimate.objects.first().pk
+        self.client.post(f'/metrics/grid_climate/{pk}/delete/')
+        self.client.post('/metrics/grid_climate/delete-table/')
+        from django.urls import reverse
+        self.client.post(reverse('dashboard:delete_all_metrics'))
+        self.assertEqual(RemoteSensingMetrics.objects.count(), 0)
+        self.assertEqual((GridCellClimate.objects.count(), SoilProbeReading.objects.count()), (48, 1))

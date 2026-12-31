@@ -228,7 +228,7 @@
                 <div>
                     <p class="text-[11px] font-bold font-label uppercase tracking-[0.22em] text-secondary mb-2">Browse entered data</p>
                     <h1 class="text-3xl md:text-4xl font-headline font-black text-primary tracking-tight">View All Metrics</h1>
-                    <p class="mt-3 text-sm md:text-base text-on-surface-variant max-w-3xl leading-7">Inspect every metrics table in one place, filter records instantly, and edit or delete entries without leaving the themed dashboard.</p>
+                    <p class="mt-3 text-sm md:text-base text-on-surface-variant max-w-3xl leading-7">Every data table in one place. Entries typed in or imported can be edited and deleted; tables filled by the automatic updates are view-only.</p>
                 </div>
                 <div class="flex flex-wrap gap-3">
                     <a href="{% url 'dashboard:data_ingestion' %}" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-on-primary font-bold text-sm hover:bg-primary-container transition-colors">
@@ -244,7 +244,7 @@
                         {% csrf_token %}
                         <button type="button" data-confirm-action="all" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-error/40 bg-error-container/20 text-error font-bold text-sm hover:bg-error-container/40 transition-colors">
                             <span class="material-symbols-outlined text-[18px]">delete_sweep</span>
-                            Delete All Data
+                            Delete All Entered Data
                         </button>
                     </form>
                     {% endif %}
@@ -252,7 +252,7 @@
             </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-4">
+        <div class="grid grid-cols-[2fr_3fr] gap-4">
             <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
                 <p class="text-[11px] font-bold font-label uppercase tracking-[0.2em] text-secondary mb-2">Tables</p>
                 <p class="text-4xl font-headline font-black text-primary">{{ section_count }}</p>
@@ -260,10 +260,6 @@
             <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
                 <p class="text-[11px] font-bold font-label uppercase tracking-[0.2em] text-secondary mb-2">Rows</p>
                 <p class="text-4xl font-headline font-black text-primary">{{ total_rows }}</p>
-            </div>
-            <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-sm">
-                <p class="text-[11px] font-bold font-label uppercase tracking-[0.2em] text-secondary mb-2">Theme</p>
-                <p class="text-4xl font-headline font-black text-primary">Live</p>
             </div>
         </div>
     </section>
@@ -274,64 +270,62 @@
                 <p class="text-[11px] font-bold font-label uppercase tracking-[0.2em] text-secondary">Filters</p>
                 <h2 class="font-headline font-extrabold text-2xl text-primary">Browse and narrow entries</h2>
             </div>
-            <button type="button" onclick="resetFilters()" class="px-4 py-2 rounded-lg border border-outline-variant bg-surface-container-low text-sm font-semibold text-on-surface hover:bg-surface-container transition-colors">Reset Filters</button>
+<a href="{% url 'dashboard:metrics_browser' %}" class="px-4 py-2 rounded-lg border border-outline-variant bg-surface-container-low text-sm font-semibold text-on-surface hover:bg-surface-container transition-colors">Reset Filters</a>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+        <form id="browser-filters" method="get" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
             <div>
                 <label class="block text-[10px] font-bold text-outline uppercase mb-1">Metric Type</label>
-                <select id="metric-filter" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
-                    <option value="all">All Tables</option>
-                    {% for section in sections %}
-                    <option value="{{ section.key }}">{{ section.title }}</option>
+                <select id="metric-filter" name="table" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
+                    <option value="">All Tables</option>
+                    {% for section in all_sections %}
+                    <option value="{{ section.key }}"{% if filters.table == section.key %} selected{% endif %}>{{ section.title }}</option>
                     {% endfor %}
                 </select>
             </div>
             <div>
                 <label class="block text-[10px] font-bold text-outline uppercase mb-1">Region</label>
-                <select id="region-filter" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
+                <select id="region-filter" name="region" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
                     <option value="">All Regions</option>
                     {% for region in regions %}
-                    <option value="{{ region.id }}">{{ region.name }}</option>
+                    <option value="{{ region.id }}"{% if filters.region == region.id %} selected{% endif %}>{{ region.name }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div id="subregion-filter" style="display: none;">
-                <label class="block text-[10px] font-bold text-outline uppercase mb-1">Sub-Region</label>
-                <select id="subregion-filter-select" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
-                    <option value="">All Sub-Regions</option>
-                    <option value="v8_st_humide_inf">V8 St Humide Inf</option>
-                    <option value="v8_st_sub_humide">V8 St Sub Humide</option>
-                </select>
-            </div>
-            <div id="point-filter" style="display: none;">
+            {% if points %}
+            <div id="point-filter">
                 <label class="block text-[10px] font-bold text-outline uppercase mb-1">Point</label>
-                <select id="point-filter-select" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
+                <select id="point-filter-select" name="point" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
                     <option value="">All Points</option>
+                    {% for value in points %}
+                    <option value="{{ value }}"{% if value == point %} selected{% endif %}>{{ value }}</option>
+                    {% endfor %}
                 </select>
             </div>
+            {% endif %}
             <div>
                 <label class="block text-[10px] font-bold text-outline uppercase mb-1">Year</label>
-                <select id="year-filter" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
+                <select id="year-filter" name="year" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
                     <option value="">All Years</option>
                     {% for year in years %}
-                    <option value="{{ year.id }}">{{ year.label }}</option>
+                    <option value="{{ year.id }}"{% if filters.year.id == year.id %} selected{% endif %}>{{ year.label }}</option>
                     {% endfor %}
                 </select>
             </div>
             <div>
                 <label class="block text-[10px] font-bold text-outline uppercase mb-1">Crop</label>
-                <select id="crop-filter" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
+                <select id="crop-filter" name="crop" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary">
                     <option value="">All Crops</option>
                     {% for crop in crops %}
-                    <option value="{{ crop.id }}">{{ crop.name }}</option>
+                    <option value="{{ crop.id }}"{% if filters.crop == crop.id %} selected{% endif %}>{{ crop.name }}</option>
                     {% endfor %}
                 </select>
             </div>
             <div>
                 <label class="block text-[10px] font-bold text-outline uppercase mb-1">Search</label>
-                <input id="search-filter" type="search" placeholder="Search every field" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary"/>
+                <input id="search-filter" name="q" value="{{ filters.q }}" type="search" placeholder="Type, then Enter" class="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-secondary focus:border-secondary"/>
             </div>
-        </div>
+            <noscript><button type="submit">Apply</button></noscript>
+        </form>
     </section>
 
     <div class="space-y-6">
@@ -341,9 +335,15 @@
                 <div class="min-w-0">
                     <p class="text-[11px] font-bold font-label uppercase tracking-[0.2em] text-secondary">{{ section.model_name }}</p>
                     <h3 class="font-headline font-black text-xl text-primary">{{ section.title }}</h3>
-                    <p class="text-xs text-on-surface-variant mt-1">{% if section.display_count < section.count %}Showing {{ section.display_count }} of {{ section.count }} records{% else %}{{ section.count }} record(s){% endif %}</p>
+                    <p class="text-xs text-on-surface-variant mt-1">{% if section.matches %}Rows {{ section.page.start_index }} to {{ section.page.end_index }} of {{ section.matches }}{% if section.matches != section.count %} matching ({{ section.count }} in total){% endif %}{% else %}No matching rows ({{ section.count }} in total){% endif %}</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    {% if section.view_only %}
+                    <span class="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-outline-variant text-xs font-bold uppercase tracking-widest text-on-surface-variant" title="Filled by the automatic updates">
+                        <span class="material-symbols-outlined text-[16px]">lock</span>
+                        View only
+                    </span>
+                    {% else %}
                     <a href="{{ section.add_url }}" class="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold uppercase tracking-widest hover:bg-primary-container transition-colors">Add New</a>
                     <a href="{{ section.export_url }}" class="px-3 py-2 rounded-lg border border-outline-variant bg-white text-xs font-bold uppercase tracking-widest text-on-surface hover:bg-surface-container transition-colors">Export</a>
                     {% if user.is_authenticated and user.profile.role != 'viewer' %}
@@ -355,9 +355,10 @@
                         </button>
                     </form>
                     {% endif %}
+                    {% endif %}
                 </div>
             </div>
-            <div class="table-scroll-shell p-4" id="metric-table-scroll">
+            <div class="table-scroll-shell p-4">
                 <div class="table-scroll-hint">
                     <span class="material-symbols-outlined" style="font-size: 12px;">open_with</span>
                     hover &amp; scroll
@@ -368,15 +369,16 @@
                             {% for header in section.headers %}
                             <th class="border-b border-outline-variant px-3 py-3 whitespace-nowrap">{{ header }}</th>
                             {% endfor %}
-                            <th class="border-b border-outline-variant px-3 py-3 whitespace-nowrap">Actions</th>
+                            {% if not section.view_only %}<th class="border-b border-outline-variant px-3 py-3 whitespace-nowrap">Actions</th>{% endif %}
                         </tr>
                     </thead>
                     <tbody>
                         {% for row in section.rows %}
-                        <tr class="metric-row border-b border-outline-variant/40" data-metric-type="{{ section.key }}" data-region-id="{{ row.filters.region_id }}" data-year-id="{{ row.filters.year_id }}" data-crop-id="{{ row.filters.crop_id }}" data-subregion-id="{{ row.filters.subregion_id }}" data-point-key="{{ row.filters.point_key|default:''|escape }}" data-search="{{ row.search_text|escape }}">
+                        <tr class="metric-row border-b border-outline-variant/40">
                             {% for value in row.values %}
                             <td class="px-3 py-3 align-top text-on-surface-variant whitespace-nowrap">{{ value }}</td>
                             {% endfor %}
+                            {% if not section.view_only %}
                             <td class="px-3 py-3 align-top whitespace-nowrap">
                                 <div class="flex flex-wrap gap-2">
                                     <a href="{% url 'dashboard:edit_metric_entry' section.key row.pk %}" class="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-secondary-container/15 text-secondary text-xs font-bold uppercase tracking-widest hover:bg-secondary-container/25 transition-colors">
@@ -392,19 +394,47 @@
                                     </form>
                                 </div>
                             </td>
+                            {% endif %}
                         </tr>
                         {% empty %}
                         <tr>
                             <td colspan="{{ section.headers|length|add:1 }}" class="px-4 py-10 text-center text-on-surface-variant">
-                                No data available for this table.
+                                No rows match.
                             </td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
+            {% if section.page.has_other_pages %}
+            <nav class="px-5 pb-4 flex flex-wrap items-center gap-2 text-sm" aria-label="{{ section.title }} pages">
+                {% if section.previous_url %}<a href="{{ section.previous_url }}" class="px-3 py-1.5 rounded-lg border border-outline-variant font-semibold hover:bg-surface-container">Previous</a>{% endif %}
+                {% for number, url in section.pages %}
+                {% if number == section.page.number %}<span aria-current="page" class="px-3 py-1.5 rounded-lg bg-primary text-on-primary font-bold">{{ number }}</span>
+                {% elif url %}<a href="{{ url }}" class="px-3 py-1.5 rounded-lg border border-outline-variant hover:bg-surface-container">{{ number }}</a>
+                {% else %}<span class="px-1 text-outline">{{ number }}</span>{% endif %}
+                {% endfor %}
+                {% if section.next_url %}<a href="{{ section.next_url }}" class="px-3 py-1.5 rounded-lg border border-outline-variant font-semibold hover:bg-surface-container">Next</a>{% endif %}
+            </nav>
+            {% endif %}
         </section>
+        {% empty %}
+        {% if not empty_sections %}<p class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-8 text-center text-on-surface-variant">No rows match these filters.</p>{% endif %}
         {% endfor %}
+        {% if empty_sections %}
+        <section class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-sm p-5">
+            <h3 class="font-headline font-extrabold text-lg text-primary">Tables with no entries</h3>
+            <p class="text-xs text-on-surface-variant mt-1">Nothing has been entered in these yet. No data was lost.</p>
+            <ul class="mt-3 flex flex-wrap gap-2 text-sm">
+                {% for section in empty_sections %}
+                <li id="{{ section.key }}" class="inline-flex items-center gap-3 px-3 py-2 rounded-lg border border-outline-variant">
+                    {{ section.title }}
+                    {% if section.add_url %}<a href="{{ section.add_url }}" class="font-bold text-secondary hover:underline">Add</a>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
     </div>
 {% include 'dashboard/_partners.html' %}
 </main>
@@ -497,92 +527,12 @@
 
     async function confirmDeleteAll(form) {
         await requestDelete(form, {
-            title: 'Delete ALL metric data?',
-            message: 'This will permanently delete ALL records across every metrics table. This action cannot be undone.',
+            title: 'Delete ALL entered data?',
+            message: 'This will permanently delete ALL records in the six entered-data tables (soil, climate, drought, agricultural, remote sensing, hydrology). View-only tables are kept. This action cannot be undone.',
             confirmLabel: 'Delete Everything',
         });
     }
 
-    function updatePointFilterOptions() {
-        const region = document.getElementById('region-filter').value;
-        const pointSelect = document.getElementById('point-filter-select');
-        const pointContainer = document.getElementById('point-filter');
-        const points = new Set();
-
-        document.querySelectorAll('.metric-row').forEach(row => {
-            if (!region || row.dataset.regionId === region) {
-                const key = (row.dataset.pointKey || '').trim();
-                if (key) points.add(key);
-            }
-        });
-
-        const values = Array.from(points).sort();
-        pointSelect.innerHTML = '<option value="">All Points</option>' + values.map(value => '<option value="' + value + '">' + value.replace(',', ', ') + '</option>').join('');
-        const showPointFilter = Boolean(values.length && (!region || region === document.getElementById('region-filter').value));
-        pointContainer.style.display = showPointFilter ? 'block' : 'none';
-        if (!values.length) {
-            pointSelect.value = '';
-        }
-    }
-
-    function applyFilters() {
-        const metricType = document.getElementById('metric-filter').value;
-        const region = document.getElementById('region-filter').value;
-        const year = document.getElementById('year-filter').value;
-        const crop = document.getElementById('crop-filter').value;
-        const search = document.getElementById('search-filter').value.trim().toLowerCase();
-        const subregion = document.getElementById('subregion-filter-select').value;
-        const point = document.getElementById('point-filter-select').value;
-
-        const subregionFilterDiv = document.getElementById('subregion-filter');
-        if (region) {
-            const activeRows = Array.from(document.querySelectorAll('.metric-row')).filter(row => row.dataset.regionId === region);
-            const hasSubregionData = activeRows.some(row => (row.dataset.subregionId || '').trim());
-            subregionFilterDiv.style.display = hasSubregionData ? 'block' : 'none';
-        } else {
-            subregionFilterDiv.style.display = 'none';
-        }
-
-        updatePointFilterOptions();
-
-        document.querySelectorAll('.metric-section').forEach(section => {
-            const sectionKey = section.dataset.sectionKey;
-            let visibleRows = 0;
-            let sectionMatchesType = metricType === 'all' || sectionKey === metricType;
-
-            section.querySelectorAll('.metric-row').forEach(row => {
-                const matchesType = metricType === 'all' || row.dataset.metricType === metricType;
-                const matchesRegion = !region || row.dataset.regionId === region;
-                const matchesYear = !year || row.dataset.yearId === year;
-                const matchesCrop = !crop || row.dataset.cropId === crop;
-                const matchesSearch = !search || row.dataset.search.includes(search);
-                const matchesSubRegion = !subregion || row.dataset.subregionId === subregion || row.dataset.subregionId === '';
-                const matchesPoint = !point || row.dataset.pointKey === point;
-                const showRow = sectionMatchesType && matchesType && matchesRegion && matchesYear && matchesCrop && matchesSearch && matchesSubRegion && matchesPoint;
-
-                row.classList.toggle('hidden', !showRow);
-                if (showRow) visibleRows += 1;
-            });
-
-            section.classList.toggle('hidden', !sectionMatchesType || visibleRows === 0);
-        });
-    }
-
-    function resetFilters() {
-        document.getElementById('metric-filter').value = 'all';
-        document.getElementById('region-filter').value = '';
-        document.getElementById('year-filter').value = '';
-        document.getElementById('crop-filter').value = '';
-        document.getElementById('search-filter').value = '';
-        document.getElementById('subregion-filter-select').value = '';
-        document.getElementById('point-filter-select').value = '';
-        applyFilters();
-    }
-
-    const bindIf = (id, evt, fn) => {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener(evt, fn);
-    };
     // ---- Delegated delete confirmations (independent of inline JS handlers) ----
     function handleDeleteClick(button) {
         const form = button.closest('form');
@@ -596,7 +546,7 @@
         } else if (action === 'table') {
             opts = { title: 'Delete entire ' + sectionTitle + ' table?', message: 'This will permanently delete ALL records in the ' + sectionTitle + ' table. This action cannot be undone.', confirmLabel: 'Delete All' };
         } else {
-            opts = { title: 'Delete ALL metric data?', message: 'This will permanently delete ALL records across every metrics table. This action cannot be undone.', confirmLabel: 'Delete Everything' };
+            opts = { title: 'Delete ALL entered data?', message: 'This will permanently delete ALL records in the six entered-data tables (soil, climate, drought, agricultural, remote sensing, hydrology). View-only tables are kept. This action cannot be undone.', confirmLabel: 'Delete Everything' };
         }
         requestDelete(form, opts);
     }
@@ -617,19 +567,19 @@
         }
     });
 
-    bindIf('metric-filter', 'change', applyFilters);
-    bindIf('region-filter', 'change', applyFilters);
-    bindIf('year-filter', 'change', applyFilters);
-    bindIf('crop-filter', 'change', applyFilters);
-    bindIf('search-filter', 'input', applyFilters);
-    bindIf('subregion-filter-select', 'change', applyFilters);
-    bindIf('point-filter-select', 'change', applyFilters);
-
-    try {
-        applyFilters();
-    } catch (e) {
-        console.warn('applyFilters failed:', e);
-    }
+    // Filters run on the server, over every row and not just the page on screen.
+    const browserFilters = document.getElementById('browser-filters');
+    browserFilters.addEventListener('submit', () => {
+        browserFilters.querySelectorAll('select, input').forEach(el => { if (!el.value) el.disabled = true; });
+    });
+    window.addEventListener('pageshow', () => {
+        browserFilters.querySelectorAll('select, input').forEach(el => { el.disabled = false; });
+    });
+    browserFilters.querySelectorAll('select').forEach(el => el.addEventListener('change', () => {
+        const point = document.getElementById('point-filter-select');
+        if (el.id === 'region-filter' && point) point.value = '';
+        browserFilters.requestSubmit();
+    }));
   </script>
   {% include "dashboard/_agroai_chat.html" %}
   </body>
