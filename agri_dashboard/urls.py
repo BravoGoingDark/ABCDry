@@ -16,6 +16,8 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.http import JsonResponse
+from django.shortcuts import redirect
+from django.templatetags.static import static
 from django.urls import include, path
 from django.views.defaults import page_not_found, server_error
 from django.views.i18n import set_language
@@ -39,10 +41,16 @@ def server_failed(request):
     return server_error(request)
 
 
+def favicon(request):
+    """Tab icon for pages without our <head> (Django admin, error pages)."""
+    return redirect(static('dashboard/pwa/favicon-32.png'))
+
+
 handler404 = not_found
 handler500 = server_failed
 
 urlpatterns = [
+    path('favicon.ico', favicon, name='favicon'),
     path('admin/', admin.site.urls),
     path('i18n/setlang/', set_language, name='set_language'),
     path('', include('dashboard.urls')),

@@ -5,12 +5,15 @@
 Writes static/dashboard/pwa/: icon-192.png, icon-512.png (any purpose),
 icon-maskable-512.png (Android adaptive icons crop to a circle or squircle:
 the drawing stays inside the central safe zone), apple-touch-icon.png (iOS,
-opaque) and favicon-32.png. Drawn at 4x and downsampled for smooth edges.
+opaque). favicon-32.png and favicon-96.png (browser tab, every page) are the
+project logo itself, from scripts/draw_logo.py. Drawn at 4x and downsampled for smooth edges.
 """
 import math
 import pathlib
 
 from PIL import Image, ImageDraw
+
+from draw_logo import logo
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / 'static' / 'dashboard' / 'pwa'
@@ -72,6 +75,16 @@ def artwork(size, scale=1.0, background=True, rounded=True):
     return img.resize((size, size), Image.LANCZOS)
 
 
+def favicon(size):
+    """The project logo, trimmed and centred on a transparent square."""
+    art = logo(768)
+    art = art.crop(art.getchannel('A').getbbox())
+    side = max(art.size)
+    img = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    img.alpha_composite(art, ((side - art.width) // 2, (side - art.height) // 2))
+    return img.resize((size, size), Image.LANCZOS)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     artwork(192).save(OUT / 'icon-192.png')
@@ -81,7 +94,8 @@ def main():
     apple = Image.new('RGBA', (180, 180), GREEN)
     apple.alpha_composite(artwork(180, scale=0.9, rounded=False))
     apple.convert('RGB').save(OUT / 'apple-touch-icon.png')
-    artwork(32).save(OUT / 'favicon-32.png')
+    favicon(32).save(OUT / 'favicon-32.png')
+    favicon(96).save(OUT / 'favicon-96.png')
     print('Wrote icons to', OUT)
 
 

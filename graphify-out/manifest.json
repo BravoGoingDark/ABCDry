@@ -36,9 +36,9 @@
     "semantic_hash": ""
   },
   "agri_dashboard/urls.py": {
-    "mtime": 1797850211.563718,
-    "seen": 1797850222.0044093,
-    "ast_hash": "56a588c6daa57989aa3e47d7cc439a97",
+    "mtime": 1798712194.162091,
+    "seen": 1798712236.3316188,
+    "ast_hash": "9095724005f90c8fce6f8b2d6c282f70",
     "semantic_hash": ""
   },
   "agri_dashboard/wsgi.py": {
@@ -1284,9 +1284,9 @@
     "semantic_hash": ""
   },
   "scripts/make_pwa_icons.py": {
-    "mtime": 1797850210.2674737,
-    "seen": 1797850236.1942635,
-    "ast_hash": "395786c9e27c0ce62d8f949eb82b3a45",
+    "mtime": 1798712191.685918,
+    "seen": 1798712236.3316188,
+    "ast_hash": "be704c8baee8e5c73e3327c8e6e47eac",
     "semantic_hash": ""
   },
   "static/dashboard/js/basin-map.js": {
@@ -1554,123 +1554,123 @@
     "semantic_hash": ""
   },
   "templates/dashboard/admin_edit_user.html": {
-    "mtime": 1797850211.8262532,
-    "seen": 1797850236.1982636,
-    "ast_hash": "e9336b8a132618a42b2e27a90b204868",
+    "mtime": 1798712192.5618057,
+    "seen": 1798712236.3326912,
+    "ast_hash": "112abe9c11236d887ee4928a0a0253e3",
     "semantic_hash": ""
   },
   "templates/dashboard/admin_farms.html": {
-    "mtime": 1797850211.8278227,
-    "seen": 1797850236.1982636,
-    "ast_hash": "00a0bb3099d8e61e2f52306e7225bfb9",
+    "mtime": 1798712192.83689,
+    "seen": 1798712236.3326912,
+    "ast_hash": "1df310ea6cd68999f86fec99263f2fdd",
     "semantic_hash": ""
   },
   "templates/dashboard/admin_panel.html": {
-    "mtime": 1797850211.829833,
-    "seen": 1797850236.1982636,
-    "ast_hash": "486ccce403552bec95ba77b1b2924e82",
+    "mtime": 1798712192.9017954,
+    "seen": 1798712236.3326912,
+    "ast_hash": "5d1139eedad4f3122ecf414ec89c8b83",
     "semantic_hash": ""
   },
   "templates/dashboard/analysis.html": {
-    "mtime": 1797850211.831833,
-    "seen": 1797850236.1982636,
-    "ast_hash": "ded3d835442261155fce529e7bae8a6e",
+    "mtime": 1798712193.0121388,
+    "seen": 1798712236.3326912,
+    "ast_hash": "0fbd19d1345583842bc5e8266ae93d5a",
     "semantic_hash": ""
   },
   "templates/dashboard/assistant.html": {
-    "mtime": 1797850211.8338327,
-    "seen": 1797850236.1982636,
-    "ast_hash": "420e7c41a983617b5f33309acd309ef3",
+    "mtime": 1798712193.0755587,
+    "seen": 1798712236.3326912,
+    "ast_hash": "56f1d5ca2f7ed61dde97054b2ec52ba8",
     "semantic_hash": ""
   },
   "templates/dashboard/calculations.html": {
-    "mtime": 1797850210.3005812,
-    "seen": 1797850236.1982636,
-    "ast_hash": "553345873f3b5f35cf38e93b0f1f9bec",
+    "mtime": 1798712193.0973094,
+    "seen": 1798712236.3326912,
+    "ast_hash": "0295f3e2e16db8b8b5db3326cd4e56fe",
     "semantic_hash": ""
   },
   "templates/dashboard/calendar.html": {
-    "mtime": 1797850211.8358452,
-    "seen": 1797850236.1982636,
-    "ast_hash": "4d0465e275dbb07f1fbc14721261e3fa",
+    "mtime": 1798712193.1801424,
+    "seen": 1798712236.3326912,
+    "ast_hash": "eedfe9282882b80cd5010e895b261ad3",
     "semantic_hash": ""
   },
   "templates/dashboard/dashboard.html": {
-    "mtime": 1797850211.8378427,
-    "seen": 1797850236.1982636,
-    "ast_hash": "9d1ca3fdc35045c12de5367644414180",
+    "mtime": 1798712193.2559085,
+    "seen": 1798712236.3326912,
+    "ast_hash": "ee4a6b0a4684b6f166ca866f8e006c54",
     "semantic_hash": ""
   },
   "templates/dashboard/data_ingestion.html": {
-    "mtime": 1797850211.8398433,
-    "seen": 1797850236.1982636,
-    "ast_hash": "86e2a43d348ec700759e1abd617a47cd",
+    "mtime": 1798712193.3418972,
+    "seen": 1798712236.3326912,
+    "ast_hash": "d3d657e42e64e418a1744ccd3ff243ad",
     "semantic_hash": ""
   },
   "templates/dashboard/excel_import.html": {
-    "mtime": 1797850211.8418455,
-    "seen": 1797850236.1982636,
-    "ast_hash": "765cccdf4360fbdee492aa85962a444b",
+    "mtime": 1798712193.388902,
+    "seen": 1798712236.3326912,
+    "ast_hash": "d67964fb0da1e7cfe3669ed359b47ced",
     "semantic_hash": ""
   },
   "templates/dashboard/farmer_home.html": {
-    "mtime": 1797850211.8459065,
-    "seen": 1797850236.1982636,
-    "ast_hash": "270e1609ab45efc02e1d6f490ae98303",
+    "mtime": 1798712193.4771764,
+    "seen": 1798712236.3326912,
+    "ast_hash": "4be3f1c422dafa12797075d0f57cf10f",
     "semantic_hash": ""
   },
   "templates/dashboard/historical.html": {
-    "mtime": 1798626383.9028313,
-    "seen": 1798626808.7640338,
-    "ast_hash": "898e4935b42742c2caf7247655b8ba07",
+    "mtime": 1798712193.6186323,
+    "seen": 1798712236.3326912,
+    "ast_hash": "d3db3a634eaf26b82403672a43868c12",
     "semantic_hash": ""
   },
   "templates/dashboard/home.html": {
-    "mtime": 1798537051.1425643,
-    "seen": 1798537195.577012,
-    "ast_hash": "8750cdff4eca13f45f7258cfa95ffd97",
+    "mtime": 1798712193.707623,
+    "seen": 1798712236.3326912,
+    "ast_hash": "1536b422678944ed5ee2a0b371a47708",
     "semantic_hash": ""
   },
   "templates/dashboard/import_logs.html": {
-    "mtime": 1797850211.8513126,
-    "seen": 1797850236.1982636,
-    "ast_hash": "1bcc81511532f15ab5befff4e86c7ef3",
+    "mtime": 1798712193.751866,
+    "seen": 1798712236.3326912,
+    "ast_hash": "32f437ad49391a28ea16ae8a907eb073",
     "semantic_hash": ""
   },
   "templates/dashboard/login.html": {
-    "mtime": 1798617813.466135,
-    "seen": 1798617896.9883366,
-    "ast_hash": "03805828c98f866db3eddd0fae402f69",
+    "mtime": 1798712193.811806,
+    "seen": 1798712236.3326912,
+    "ast_hash": "bf9ef7b0e61d33d32e543761d502fb0a",
     "semantic_hash": ""
   },
   "templates/dashboard/metrics_browser.html": {
-    "mtime": 1797850211.8550937,
-    "seen": 1797850236.1982636,
-    "ast_hash": "20c61b2f083cf4d9252eabc1c01227d4",
+    "mtime": 1798712193.8915374,
+    "seen": 1798712236.3326912,
+    "ast_hash": "1431f8fe617e86ae58982619c3cc7dd4",
     "semantic_hash": ""
   },
   "templates/dashboard/metrics_form.html": {
-    "mtime": 1797850211.8566446,
-    "seen": 1797850236.1982636,
-    "ast_hash": "5fda38922132ba48dadca7786c7148af",
+    "mtime": 1798712193.9055605,
+    "seen": 1798712236.3326912,
+    "ast_hash": "61602ed6210031430767236864d91173",
     "semantic_hash": ""
   },
   "templates/dashboard/sensors.html": {
-    "mtime": 1797850211.8598506,
-    "seen": 1797850236.1982636,
-    "ast_hash": "0f8a831f99df44ca80dcf44634b5193f",
+    "mtime": 1798712194.013008,
+    "seen": 1798712236.3326912,
+    "ast_hash": "553371e884479c3d0d6e1690c1a5ab82",
     "semantic_hash": ""
   },
   "templates/dashboard/signup.html": {
-    "mtime": 1797850211.860862,
-    "seen": 1797850236.1982636,
-    "ast_hash": "421a241d0d30b5575fc152592edfe61f",
+    "mtime": 1798712194.0969348,
+    "seen": 1798712236.3326912,
+    "ast_hash": "8d69197acf13ce98a6b7c155ad88e26c",
     "semantic_hash": ""
   },
   "templates/dashboard/spei_outlook.html": {
-    "mtime": 1797850211.861862,
-    "seen": 1797850236.1982636,
-    "ast_hash": "b65ab319789e249b192a0e2ea4437f4d",
+    "mtime": 1798712194.1580946,
+    "seen": 1798712236.3326912,
+    "ast_hash": "938065af237fe43a6fe5fae959b27e0e",
     "semantic_hash": ""
   },
   "mobile/android/app/src/main/res/drawable-hdpi/splash_icon.png": {
@@ -2004,33 +2004,33 @@
     "semantic_hash": ""
   },
   "static/dashboard/pwa/apple-touch-icon.png": {
-    "mtime": 1797850210.2785847,
-    "seen": 1797850236.1982636,
-    "ast_hash": "12965af9042b900c9116b88d7d995791",
+    "mtime": 1798712194.6622646,
+    "seen": 1798712236.3326912,
+    "ast_hash": "e74f4e3a45f8027261e95e26ccd511b3",
     "semantic_hash": ""
   },
   "static/dashboard/pwa/favicon-32.png": {
-    "mtime": 1797850210.2795799,
-    "seen": 1797850236.1982636,
-    "ast_hash": "6a40aab8bb4d02786b31c03ed6131ae5",
+    "mtime": 1798712194.8669438,
+    "seen": 1798712236.3326912,
+    "ast_hash": "71c02afc294d10781e1036aa8015ad02",
     "semantic_hash": ""
   },
   "static/dashboard/pwa/icon-192.png": {
-    "mtime": 1797850210.2805808,
-    "seen": 1797850236.1982636,
-    "ast_hash": "55550bdabf973d8171272ad70fddb257",
+    "mtime": 1798712194.5440598,
+    "seen": 1798712236.3326912,
+    "ast_hash": "63131cd8faafc68e305fb504d0a820c6",
     "semantic_hash": ""
   },
   "static/dashboard/pwa/icon-512.png": {
-    "mtime": 1797850210.2815807,
-    "seen": 1797850236.1982636,
-    "ast_hash": "425d68ec96e4656437b416ff2b345fca",
+    "mtime": 1798712194.6019218,
+    "seen": 1798712236.3326912,
+    "ast_hash": "6f321283b6ddcba0e64b22858d7abc4d",
     "semantic_hash": ""
   },
   "static/dashboard/pwa/icon-maskable-512.png": {
-    "mtime": 1797850210.2825797,
-    "seen": 1797850236.1982636,
-    "ast_hash": "618414bbd64c6691ea3965157e7d736b",
+    "mtime": 1798712194.6546707,
+    "seen": 1798712236.3326912,
+    "ast_hash": "9e9cd73d6c1235989c18cc12b3635c14",
     "semantic_hash": ""
   },
   "dashboard/management/commands/seed_render_data.py": {
@@ -2097,6 +2097,18 @@
     "mtime": 1798627163.7750783,
     "seen": 1798627206.2122996,
     "ast_hash": "24b26879bc2263523841ff1352629a97",
+    "semantic_hash": ""
+  },
+  "templates/dashboard/_favicon.html": {
+    "mtime": 1798712191.6869707,
+    "seen": 1798712236.3326912,
+    "ast_hash": "13be61ab3444b5f47adcc1b8a71ec808",
+    "semantic_hash": ""
+  },
+  "static/dashboard/pwa/favicon-96.png": {
+    "mtime": 1798712195.0499425,
+    "seen": 1798712236.3326912,
+    "ast_hash": "d6f01bc2c4212e8a92abd25e0a9c7fa6",
     "semantic_hash": ""
   }
 }

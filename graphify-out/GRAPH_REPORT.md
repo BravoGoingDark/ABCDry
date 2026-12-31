@@ -1,27 +1,27 @@
-# Graph Report - apwrs-ABCDryBasin  (2026-12-30)
+# Graph Report - apwrs-ABCDryBasin  (2026-12-31)
 
 ## Corpus Check
-- 240 files · ~372,861 words
+- 240 files · ~373,042 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 79 file(s) not represented in the graph (top: .nc 13, .xml 11, (none) 9)
 
 ## Summary
-- 4417 nodes · 8544 edges · 230 communities (160 shown, 70 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 578 edges (avg confidence: 0.9)
+- 4422 nodes · 8552 edges · 246 communities (164 shown, 82 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 576 edges (avg confidence: 0.9)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `aad3c016`
+- Built from commit: `2370f1a7`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - turf.min.js
-- i18n.dart
+- water_tab.dart
 - irrigation_schedule.py
 - make_app_icons.py
 - test_regressions.py
-- re
+- convert_stations.py
 - views/__init__.py
 - l
 - drought_map.dart
@@ -32,11 +32,11 @@
 - Command
 - map_tiles.py
 - Data Ingestion Implementation Guide
-- admin_views.py
+- UserProfile
 - Agricultural Metrics Dashboard - Implementation Guide
-- weather_fallback.py
+- crop_management.py
 - Database Setup Guide
-- o
+- R
 - ============================================================================
 - ============================================================================
 - 2. QUERY EXAMPLES & ANALYTICS
@@ -48,17 +48,17 @@
 - history_series.py
 - Implementation Summary - Agricultural Metrics Dashboard
 - build_ar_mo.py
-- seed_render_data.py
+- os
 - math
 - django_db
 - ============================================================================
 - leaflet.js
 - 3. Category details
 - assistant_brain.py
-- a
+- ye
 - soil_water_chart.dart
 - assistant_nlu.py
-- _apply_fields
+- today_tab.dart
 - fx.dart
 - context_processors.py
 - spei_outlook_weather.js
@@ -68,7 +68,7 @@
 - llm_answer
 - Comprehensive Agronomic & Drought Management Field Guide
 - Automated Data Gathering Setup Guide
-- farm_tasks.py
+- re
 - How the Drought Risk Score Works (Simple Terms)
 - assistant_brain.py
 - risk_breakdown.py
@@ -79,11 +79,11 @@
 - requests
 - RetrievalIndexTests
 - rag_config
-- tests.py
+- fertilizer_details
 - IrrigationScheduleTests
 - next_actions.dart
 - api.dart
-- calculate_et0
+- django_db_models_deletion
 - re
 - apply_boundary
 - drought_grid_map.js
@@ -103,52 +103,52 @@
 - osv_check.py
 - e
 - p
-- historical_observations_api
-- drought_components
+- load_render_fixture.py
+- sentinel_tiles.py
 - TABLE OF CONTENTS
 - 11. APPENDIX: FORMULA REFERENCE
 - 2. METRIC GROUP 1: SOIL METRICS
 - F
-- relative_metrics.py
+- prediction_views.py
 - grid_risk.py
 - CombinedDroughtIndicatorTests
 - FarmActivityAndTasksTests
 - 3. METRIC GROUP 2: CLIMATE METRICS
 - 6. METRIC GROUP 5: REMOTE SENSING METRICS
 - ============================================================================
-- calculate_et0
+- drought_components
 - test_assistant_brain.py
 - sync
 - 7. METRIC GROUP 6: HYDROLOGY METRICS
 - 8. HOW AI PREDICTS DROUGHT
 - 1.1 Environment Setup
-- GridRiskConsistencyTests
+- sitecustomize.py
 - build_assistant_index.py
 - app_test.dart
-- farmer_views.py
+- APWRS test report: 12-category quality plan
 - 0025_dedupe_speiforecasts.py
 - task
 - chat_tab.dart
 - 5. METRIC GROUP 4: AGRICULTURAL METRICS
 - ============================================================================
 - PHASE 3: CONNECTION POOLING SETUP
-- logging
+- legend
 - d
-- oi
+- convert_bzrt1.py
 - manage.py
 - 4. METRIC GROUP 3: DROUGHT INDICES
 - PHASE 4: BACKUP & RECOVERY SETUP
 - PHASE 5: DJANGO CONFIGURATION
 - PHASE 6: PERFORMANCE OPTIMIZATION
 - CURSORAGRI
-- numpy
+- seas5_prepare.py
 - FarmerSignupForm
 - geo.dart
 - crop_tab.dart
 - agri_dashboard/urls.py
-- g
+- oi
 - data_digests
-- rt
+- ie
 - PHASE 7: VERIFICATION & TESTING
 - PHASE 8: CUTOVER & GO-LIVE
 - SmartFarmParsingTests
@@ -156,18 +156,18 @@
 - retrieval.py
 - bi
 - cdi.dart
-- farmer_service.py
+- fetch_point
 - CLAUDE.md
 - drought_grid.py
 - startup_automation.sh
-- draw_logo.py
+- cell_drought
 - run_screens.py
 - FarmAssistantAnswerTests
 - format.dart
-- AssistantGroundingTests
+- fallback_answer
 - mobile_login_api
 - match_threat
-- backup_db.py
+- _Model
 - widgets.dart
 - NavbarCountryLocationTests
 - json
@@ -188,9 +188,9 @@
 - 2. Questions and answers
 - TestCase
 - benchmark_drought_grid.py
-- ProvisionalRainTests
+- FarmerAppInstallTests
 - password_reset.py
-- legend
+- _ProviderBreaker
 - UserRoleTests
 - conftest.py
 - SmartFarmPasswordLoginTests
@@ -203,25 +203,41 @@
 - farmer_sw.js
 - smartfarm.py
 - PasswordResetTests
-- BaseCommand
-- WeatherForecastApiTests
-- drought_grid_farmer_api
+- seed_render_data.py
+- ResetRequestView
+- ResetConfirmView
+- oi
 - sync_daily_climate.py
 - SentinelTileTests
 - sync_smartfarm.py
-- download_metric_template
+- ingestion_views.py
 - boxes
 - MobileTokenLoginTests
 - analysis_options.yaml
+- en
+- 0005_droughtprediction_and_more.py
 - FlutterActivity
 - APWRS Farmer (Flutter)
 - LaunchImage.imageset/README.md
+- 0009_seed_region_coordinates.py
+- 0029_remove_fake_sensors.py
+- 0004_alter_agriculturalmetrics_crop_coefficient_kc_and_more.py
+- 0007_alter_userprofile_role.py
 - AssistantRobustnessTests
+- 0014_droughtprediction_model_trained_at_and_more.py
 - farmer_views.py
-- i
+- 0015_droughtprediction_forecast_rain_30d_mm_and_more.py
+- 0017_alter_remotesensingmetrics_satellite_source.py
+- 0018_region_add_sample_points.py
+- 0019_agriculturalmetrics_subregion_and_more.py
+- 0020_multi_point_unique_constraints.py
+- 0022_alter_agriculturalmetrics_subregion_and_more.py
+- 0032_farm_irrigation_fields.py
+- 0034_grid_cell_provisional_rain.py
 - 0010_region_add_missing_fields.py
 - gather
 - APWRS-speech.md
+- 0036_basin_daily_climate.py
 
 ## God Nodes (most connected - your core abstractions)
 1. `Region` - 84 edges
@@ -236,101 +252,101 @@
 10. `Sensor` - 31 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `4. Verification protocol` --references--> `DroughtGridTests`  [INFERRED]
+  docs/DROUGHT_GRID_FORECAST.md → dashboard/tests.py
 - `🛰️ Method 4: Google Earth Engine (Real Satellite Data)` --references--> `DroughtIndices`  [INFERRED]
   docs/DATAINGEST_GUIDE.md → dashboard/models.py
+- `3.7 SAST (Semgrep, Bandit, detect-secrets)` --references--> `SentinelUnavailable`  [INFERRED]
+  docs/test-report.md → dashboard/services/sentinel_tiles.py
 - `2. Data (per cell, monthly, Jan 1981 → last complete CHIRPS month)` --references--> `GridCellClimate`  [INFERRED]
   docs/DROUGHT_GRID_FORECAST.md → dashboard/models.py
 - `8. Operations` --references--> `DroughtGridForecast`  [INFERRED]
   docs/DROUGHT_GRID_FORECAST.md → dashboard/models.py
-- `4. Verification protocol` --references--> `DroughtGridTests`  [INFERRED]
-  docs/DROUGHT_GRID_FORECAST.md → dashboard/tests.py
-- `3.7 SAST (Semgrep, Bandit, detect-secrets)` --references--> `SentinelUnavailable`  [INFERRED]
-  docs/test-report.md → dashboard/services/sentinel_tiles.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (230 total, 70 thin omitted)
+## Communities (246 total, 82 thin omitted)
 
 ### Community 0 - "turf.min.js"
 Cohesion: 0.03
-Nodes (58): au(), Bg(), bs(), ca(), Ct(), ds(), dt(), du() (+50 more)
+Nodes (52): au(), Bg(), bs(), ca(), Ct(), dt(), du(), er() (+44 more)
 
-### Community 1 - "i18n.dart"
-Cohesion: 0.04
-Nodes (46): build, _preview, _account, build, createState, _edit, farmId, initState (+38 more)
+### Community 1 - "water_tab.dart"
+Cohesion: 0.07
+Nodes (23): build, createState, didUpdateWidget, farmId, initState, _load, _reload, _scenario (+15 more)
 
 ### Community 2 - "irrigation_schedule.py"
-Cohesion: 0.07
-Nodes (23): activity_history(), _add_month(), build_schedule(), crop_state(), cs_awc_taw(), _event(), farm_irrigation(), _interval() (+15 more)
+Cohesion: 0.06
+Nodes (27): default_sowing_date(), a_crop_status(), suitability_soil(), activity_history(), _add_month(), build_schedule(), crop_state(), cs_awc_taw() (+19 more)
 
 ### Community 3 - "make_app_icons.py"
-Cohesion: 0.16
-Nodes (12): android(), flutter(), ios(), light(), mark(), sprout(), tile(), artwork() (+4 more)
+Cohesion: 0.11
+Nodes (17): _drop(), _leaf(), logo(), _quad(), android(), flutter(), ios(), light() (+9 more)
 
 ### Community 4 - "test_regressions.py"
-Cohesion: 0.15
-Nodes (8): create_default_superuser(), test_api_without_login_gets_json_401(), test_app_login_is_throttled_after_repeated_failures(), test_calculations_page_rejects_bad_parameters_without_500(), test_farmer_login_rejects_odd_usernames_cleanly(), test_no_public_default_superuser_password_outside_debug(), test_unmatched_api_url_gets_json_404(), test_web_login_same_message_for_unknown_user_and_throttle()
+Cohesion: 0.14
+Nodes (7): test_api_without_login_gets_json_401(), test_app_login_is_throttled_after_repeated_failures(), test_calculations_page_rejects_bad_parameters_without_500(), test_farmer_login_rejects_odd_usernames_cleanly(), test_no_public_default_superuser_password_outside_debug(), test_unmatched_api_url_gets_json_404(), test_web_login_same_message_for_unknown_user_and_throttle()
 
-### Community 5 - "re"
-Cohesion: 0.10
-Nodes (17): detect_language(), _requested_period(), _tidy(), cell_xml(), esc(), load_sheet(), rowxml(), T() (+9 more)
+### Community 5 - "convert_stations.py"
+Cohesion: 0.27
+Nodes (8): load_sheet(), cell_xml(), esc(), load_sheet(), load_ss(), rowxml(), T(), write_xlsx()
 
 ### Community 6 - "views/__init__.py"
 Cohesion: 0.04
-Nodes (62): AgriculturalMetricsForm, Meta, ClimateMetricsForm, Meta, DroughtIndicesForm, Meta, HydrologyMetricsForm, Meta (+54 more)
+Nodes (73): AgriculturalMetricsForm, Meta, ClimateMetricsForm, Meta, DroughtIndicesForm, Meta, HydrologyMetricsForm, Meta (+65 more)
 
 ### Community 7 - "l"
 Cohesion: 0.08
-Nodes (60): r(), aa(), ay(), be(), bi(), bt(), bu(), c() (+52 more)
+Nodes (71): r(), a(), aa(), Ar(), be(), bi(), bn(), Br() (+63 more)
 
 ### Community 8 - "drought_map.dart"
 Cohesion: 0.04
 Nodes (48): _basin, _body, build, c, _card, _cell, _cells, _chip (+40 more)
 
 ### Community 9 - "logging"
-Cohesion: 0.15
-Nodes (8): prewarm_answers(), prewarm_answers(), monthly_spei_forecast(), refresh_drought_grid(), refresh_materialized_views(), sync_smartfarm_probe(), 8. Operations, Provisional rain for the newest months
+Cohesion: 0.19
+Nodes (7): prewarm_answers(), monthly_spei_forecast(), refresh_drought_grid(), refresh_materialized_views(), sync_smartfarm_probe(), 8. Operations, Provisional rain for the newest months
 
 ### Community 10 - "farm_qa.py"
-Cohesion: 0.14
-Nodes (26): a_crop_status(), a_fertilizer(), a_how_calculated(), a_last_watering(), a_next_watering(), a_pump_time(), a_recent_stress(), a_season_water() (+18 more)
+Cohesion: 0.11
+Nodes (33): a_farm_info(), a_fertilizer(), a_how_calculated(), a_last_watering(), a_next_watering(), a_pests(), a_pump_time(), a_recent_stress() (+25 more)
 
 ### Community 11 - "prediction_views.py"
 Cohesion: 0.08
-Nodes (20): Sensor, Meta, SoilProbeReading, Meta, configured(), sync_if_stale(), _coordinate(), _moisture_level() (+12 more)
+Nodes (22): Sensor, Meta, SoilProbeReading, Meta, _nearest_region(), resolve_region_api(), _coordinate(), _moisture_level() (+14 more)
 
 ### Community 12 - "Agricultural Metrics Dashboard - Quick Start Guide"
 Cohesion: 0.05
 Nodes (42): 1. Install Dependencies, 1. **Soil Metrics** 🌍, 2. Apply Database Migrations, 2. **Climate Metrics** ☀️, 3. Create Admin User, 3. **Drought Indices** 💧, 4. **Agricultural Metrics** 🌱, 4. Run Development Server (+34 more)
 
 ### Community 14 - "map_tiles.py"
-Cohesion: 0.08
-Nodes (15): _build_providers(), _configured_provider(), _disk_path(), _disk_read(), _disk_write(), _fetch_tile(), map_tile_proxy(), _placeholder_tile() (+7 more)
+Cohesion: 0.14
+Nodes (9): _build_providers(), _configured_provider(), _disk_path(), _disk_read(), _disk_write(), _fetch_tile(), map_tile_proxy(), _placeholder_tile() (+1 more)
 
 ### Community 15 - "Data Ingestion Implementation Guide"
 Cohesion: 0.05
 Nodes (39): 1. **Soil Metrics**, 2. **Climate Metrics**, 3. **Drought Indices**, 4. **Agricultural Metrics**, 5. **Remote Sensing Metrics**, 6. **Hydrology Metrics**, 📈 Best Practices, "Column not found" (+31 more)
 
-### Community 16 - "admin_views.py"
-Cohesion: 0.07
-Nodes (16): UserCreateForm, Meta, UserProfile, Meta, admin_confirm_user(), admin_delete_user(), admin_edit_user(), admin_farms() (+8 more)
+### Community 16 - "UserProfile"
+Cohesion: 0.17
+Nodes (4): UserCreateForm, Meta, UserProfile, Meta
 
 ### Community 17 - "Agricultural Metrics Dashboard - Implementation Guide"
 Cohesion: 0.05
 Nodes (36): 1. Soil Metrics 🌍, 2. Climate Metrics ☀️, 3. Drought Indices 💧, 4. Agricultural Metrics 🌱, 5. Remote Sensing Metrics 🛰️, 6. Hydrology Metrics 💧, Add Metrics, Agricultural Metrics Dashboard - Implementation Guide (+28 more)
 
-### Community 18 - "weather_fallback.py"
-Cohesion: 0.14
-Nodes (9): daily_water(), extraterrestrial_radiation(), met_norway_days(), penman_monteith_et0(), power_days(), _svp(), symbol_to_wmo(), _utc_offset() (+1 more)
+### Community 18 - "crop_management.py"
+Cohesion: 0.09
+Nodes (10): crop_calendar(), fert_detail(), crop_plan(), _next_month_date(), tr(), weather_alerts(), _weather_flags(), _translated_forecast() (+2 more)
 
 ### Community 19 - "Database Setup Guide"
 Cohesion: 0.06
 Nodes (35): 1. Create Database, 1. Create Indexes, 2. Create Database User, 2. Enable Query Logging, 3. Configure Django Settings, 4. Install Required Python Packages, Additional Resources, Backup and Restore (+27 more)
 
-### Community 20 - "o"
-Cohesion: 0.10
-Nodes (34): Ar(), b(), d(), M(), N(), P(), de(), Dr() (+26 more)
+### Community 20 - "R"
+Cohesion: 0.16
+Nodes (18): t(), de(), E(), ei(), ey(), Fa(), it(), iy() (+10 more)
 
 ### Community 21 - "============================================================================"
 Cohesion: 0.06
@@ -345,8 +361,8 @@ Cohesion: 0.06
 Nodes (33): ============================================================================, 1.1 Database Health Check, 1.2 Manual Backup, 1.3 Refresh Materialized Views, 1. DAILY OPERATIONS, 2.1 Historical Drought Analysis, 2.2 Water Balance by Region, 2.3 Crop Performance Comparison (+25 more)
 
 ### Community 24 - "Region"
-Cohesion: 0.04
-Nodes (60): create_reference_data(), DataImporter, ExcelImportForm, RiskSimulationForm, Command, Command, Command, AgriculturalMetrics (+52 more)
+Cohesion: 0.05
+Nodes (47): create_reference_data(), DataImporter, Command, Command, Command, AgriculturalMetrics, Meta, ClimateMetrics (+39 more)
 
 ### Community 25 - "jd"
 Cohesion: 0.09
@@ -357,32 +373,32 @@ Cohesion: 0.07
 Nodes (29): ============================================================================, 1. Create Django Models, 1. Find Failed Login Attempts (Security), 1. LOGIN_ATTEMPTS (Compliance & Security), 2. Create Custom Authentication Backend, 2. User Activity Timeline, 2. USER_SESSIONS (Session Management), 3. Activity Logging Middleware (+21 more)
 
 ### Community 27 - "format.dart"
-Cohesion: 0.07
-Nodes (25): build, _busy, createState, dispose, LoginScreen, _LoginScreenState, onSignedIn, _pass (+17 more)
+Cohesion: 0.05
+Nodes (39): build, createState, _edit, farmId, initState, _load, LogScreen, _LogScreenState (+31 more)
 
 ### Community 28 - "2. Platform Navigation and Main Pages"
 Cohesion: 0.07
 Nodes (27): 1. Platform Overview and Mission, 2.10 AgroAI Assistant (`/assistant/` & Floating Widget), 2.11 User Accounts & Admin Panel (`/login/`, `/admin-panel/`), 2.1 Landing Page (`/`), 2.2 Interactive Drought Dashboard (`/dashboard/`), 2.3 Prediction & Climate Forecasting Engine (`/analysis/spei-outlook/`), 2.4 Adaptive Planting Window Calendar (`/calendar/`), 2.5 Calculations & Scientific Formulas (`/analysis/calculations/`) (+19 more)
 
 ### Community 29 - "history_series.py"
-Cohesion: 0.10
-Nodes (9): basin_frame(), daily_series(), _daily_source(), _probe_points(), series(), _source_for(), _sources(), _spi() (+1 more)
+Cohesion: 0.08
+Nodes (12): GridCellClimate, Meta, basin_frame(), daily_series(), _daily_source(), _probe_points(), series(), series_for_window() (+4 more)
 
 ### Community 30 - "Implementation Summary - Agricultural Metrics Dashboard"
 Cohesion: 0.07
 Nodes (26): 1. Database Models (7 new models), 2. Forms (7 comprehensive forms), 3. Views (23 new views), 4. Templates (5 new templates), 5. URL Routing, 6. Navigation & Navbar, 7. Dependencies, 8. Settings Configuration (+18 more)
 
-### Community 32 - "seed_render_data.py"
-Cohesion: 0.07
-Nodes (8): DashboardConfig, seed_reference_data(), Command, _marker_get(), _marker_set(), run(), seed_hash(), ensure_user_profile()
+### Community 32 - "os"
+Cohesion: 0.15
+Nodes (3): create_default_superuser(), DashboardConfig, seed_reference_data()
 
 ### Community 33 - "math"
 Cohesion: 0.17
-Nodes (13): haversine_km(), test_activity_correction_keeps_stored_decimal_amount(), test_apply_fields_never_raises(), test_cdi_classify_total(), test_clean_polygon_rejects_garbage_cleanly(), test_compass_is_periodic_and_valid(), test_fao56_et0_finite_and_non_negative(), test_haversine_symmetric_and_bounded() (+5 more)
+Nodes (13): test_activity_correction_keeps_stored_decimal_amount(), test_apply_fields_never_raises(), test_cdi_classify_total(), test_clean_polygon_rejects_garbage_cleanly(), test_compass_is_periodic_and_valid(), test_fao56_et0_finite_and_non_negative(), test_field_capacity_above_wilting_point(), test_haversine_symmetric_and_bounded() (+5 more)
 
 ### Community 34 - "django_db"
-Cohesion: 0.03
-Nodes (34): Migration, Migration, Migration, Migration, Migration, Migration, Migration, Migration (+26 more)
+Cohesion: 0.10
+Nodes (10): Migration, Migration, Migration, Migration, Migration, Migration, Migration, Migration (+2 more)
 
 ### Community 35 - "============================================================================"
 Cohesion: 0.08
@@ -390,19 +406,19 @@ Nodes (24): ====================================================================
 
 ### Community 36 - "leaflet.js"
 Cohesion: 0.09
-Nodes (6): a(), Ci(), He(), Ki(), l(), x()
+Nodes (7): a(), Ci(), Ki(), l(), me(), x(), ze()
 
 ### Community 37 - "3. Category details"
-Cohesion: 0.04
-Nodes (22): DataIngestionError, 1. Summary, 2. Fixes made, 3.10 Code quality (PMD 7 + CPD, lizard, coverage, ruff), 3.11 Compatibility, 3.12 Portability, 3.1 Unit (pytest, Hypothesis, flutter_test), 3.2 Integration (pytest, PostgreSQL, psycopg) (+14 more)
+Cohesion: 0.05
+Nodes (13): DataIngestionError, 3.10 Code quality (PMD 7 + CPD, lizard, coverage, ruff), 3.11 Compatibility, 3.12 Portability, 3.1 Unit (pytest, Hypothesis, flutter_test), 3.2 Integration (pytest, PostgreSQL, psycopg), 3.3 API contract (Schemathesis, OpenAPI, role sweep), 3.4 E2E (Playwright + axe-core) (+5 more)
 
 ### Community 38 - "assistant_brain.py"
-Cohesion: 0.11
-Nodes (18): answer_question(), _as_id(), _as_text(), _beyond_horizon(), _clean_conversation(), _clean_history(), _context_lines(), fallback_answer() (+10 more)
+Cohesion: 0.13
+Nodes (11): answer_question(), _as_id(), _as_text(), _beyond_horizon(), _clean_conversation(), _clean_history(), _is_symptom_question(), _out_of_scope() (+3 more)
 
-### Community 39 - "a"
-Cohesion: 0.15
-Nodes (21): a(), as(), bn(), Br(), en(), es(), gs(), Ko() (+13 more)
+### Community 39 - "ye"
+Cohesion: 0.18
+Nodes (13): He(), as(), ds(), fs(), gs(), Ko(), Or(), ps() (+5 more)
 
 ### Community 40 - "soil_water_chart.dart"
 Cohesion: 0.04
@@ -410,18 +426,18 @@ Nodes (49): _Align, build, createState, current, _figure, _indexAt, _kNeed, _kRa
 
 ### Community 41 - "assistant_nlu.py"
 Cohesion: 0.06
-Nodes (30): _scope_notes(), _unknown_place(), clarification(), classify_intent(), conversation_state(), history_mentions_region(), is_followup(), keyword_score() (+22 more)
+Nodes (23): _scope_notes(), _unknown_place(), clarification(), classify_intent(), conversation_state(), history_mentions_region(), is_followup(), keyword_score() (+15 more)
 
-### Community 42 - "_apply_fields"
-Cohesion: 0.25
-Nodes (4): _apply_fields(), _decimal_or_none(), _parse_activity(), test_known_bad_inputs_are_rejected()
+### Community 42 - "today_tab.dart"
+Cohesion: 0.11
+Nodes (14): build, _preview, _account, _answer, build, createState, didUpdateWidget, farmId (+6 more)
 
 ### Community 43 - "fx.dart"
-Cohesion: 0.07
-Nodes (28): _PasswordField, _PasswordFieldState, _a, build, _c, child, createState, _delay (+20 more)
+Cohesion: 0.08
+Nodes (25): _PasswordField, _PasswordFieldState, _a, build, _c, child, createState, _delay (+17 more)
 
 ### Community 44 - "context_processors.py"
-Cohesion: 0.27
+Cohesion: 0.31
 Nodes (3): _country_options(), _default_region(), navbar()
 
 ### Community 45 - "spei_outlook_weather.js"
@@ -434,7 +450,7 @@ Nodes (28): _basin, c, _cdi, _cdiOn, _centre, createState, farm, _farmFit (+20 m
 
 ### Community 47 - "boundary_screen.dart"
 Cohesion: 0.04
-Nodes (41): Basin, basinLayers, centre, data, ids, loadBasin, outline, _read (+33 more)
+Nodes (39): Basin, basinLayers, centre, data, ids, loadBasin, outline, _read (+31 more)
 
 ### Community 48 - "je"
 Cohesion: 0.25
@@ -452,9 +468,9 @@ Nodes (16): 1.1 Durum Wheat (*Triticum durum*) & Barley (*Hordeum vulgare*), 1.2
 Cohesion: 0.08
 Nodes (24): Automated Data Gathering Setup Guide, Automation Timeline (Daily), "broker connection refused", Check Scheduled Tasks, Configuration, Default Broker (In-Memory, Development Only), Disabling Automation, GEE authentication error during satellite pull (+16 more)
 
-### Community 52 - "farm_tasks.py"
-Cohesion: 0.08
-Nodes (23): crop_calendar(), fert_detail(), crop_plan(), default_sowing_date(), _next_month_date(), tr(), weather_alerts(), _weather_flags() (+15 more)
+### Community 52 - "re"
+Cohesion: 0.12
+Nodes (15): farm_tasks(), _fertilizer_dates(), _fertilizer_how(), fertilizer_tasks(), _fertilizer_timing(), irrigation_tasks(), _p(), render_text() (+7 more)
 
 ### Community 53 - "How the Drought Risk Score Works (Simple Terms)"
 Cohesion: 0.12
@@ -462,19 +478,19 @@ Nodes (15): 1. Soil moisture risk (0-100), 2. Vegetation stress penalty (0-20), 
 
 ### Community 54 - "assistant_brain.py"
 Cohesion: 0.08
-Nodes (12): build_facts(), _daily_rs(), _f(), _level_from_score(), _normalise_level(), _resolve_region(), _retrieval(), _round() (+4 more)
+Nodes (13): build_facts(), _daily_rs(), _f(), _level_from_score(), _normalise_level(), _requested_period(), _resolve_region(), _retrieval() (+5 more)
 
 ### Community 55 - "risk_breakdown.py"
-Cohesion: 0.11
-Nodes (11): _calc_prob_zero(), _fit_monthly_gamma(), basin_monthly(), _anomaly(), build(), _rain(), _satellite(), _signal() (+3 more)
+Cohesion: 0.06
+Nodes (19): _calc_prob_zero(), calculate_available_water_capacity(), calculate_et0(), calculate_field_capacity(), calculate_spi(), calculate_vci(), calculate_wilting_point(), _fit_monthly_gamma() (+11 more)
 
 ### Community 56 - "sentinel_tiles.py"
 Cohesion: 0.20
-Nodes (12): basin_anomalies(), basin_outline(), cell_drought(), _day_dir(), day_meta(), _drought_detail(), _ee(), _latest_day() (+4 more)
+Nodes (12): basin_anomalies(), basin_outline(), _build(), day_meta(), drought_detail(), _drought_detail(), _ee(), _latest_day() (+4 more)
 
 ### Community 57 - "t"
-Cohesion: 0.16
-Nodes (11): t(), ae(), s(), ge(), Re(), a(), i(), s() (+3 more)
+Cohesion: 0.19
+Nodes (10): ae(), s(), ge(), Re(), a(), i(), s(), u() (+2 more)
 
 ### Community 58 - "auth_widgets.dart"
 Cohesion: 0.04
@@ -485,8 +501,8 @@ Cohesion: 0.15
 Nodes (12): Automated Data Gathering - QUICK START, 📊 Check Task Execution, Linux/Mac, 📝 Logs, 🔍 Monitor (Optional - Flower Dashboard), 🚀 Production Setup (with Redis), ⚡ Start Automation (Right Now), 🎯 Status (+4 more)
 
 ### Community 60 - "requests"
-Cohesion: 0.18
-Nodes (13): login(), record(), hammer(), _headers(), _needs_cluster(), pg_ctl(), server_process(), start_server() (+5 more)
+Cohesion: 0.24
+Nodes (12): login(), record(), hammer(), _headers(), pg_ctl(), server_process(), start_server(), stop() (+4 more)
 
 ### Community 61 - "RetrievalIndexTests"
 Cohesion: 0.24
@@ -496,9 +512,9 @@ Nodes (4): DocumentIndex, _embed_query(), _rag_chunks(), RetrievalIndexTests
 Cohesion: 0.27
 Nodes (6): build_index(), corpus_signature(), embedding_model_installed(), get_index(), _index_dir(), rag_config()
 
-### Community 63 - "tests.py"
-Cohesion: 0.06
-Nodes (14): HeadNoBodyMiddleware, _translated_forecast(), _content(), fertilizer_details(), _o(), parse_rate_kg_ha(), protection_options(), _rng() (+6 more)
+### Community 63 - "fertilizer_details"
+Cohesion: 0.14
+Nodes (8): _content(), fertilizer_details(), _o(), parse_rate_kg_ha(), protection_options(), _rng(), _t(), ProductCatalogTests
 
 ### Community 65 - "next_actions.dart"
 Cohesion: 0.09
@@ -508,17 +524,17 @@ Nodes (18): ActionTab, bg, build, createState, farm, _fetch, fg, icon (+10 more)
 Cohesion: 0.05
 Nodes (33): Api, base, _cachePrefix, client, _decode, defaultBase, delete, fields (+25 more)
 
-### Community 67 - "calculate_et0"
-Cohesion: 0.21
-Nodes (3): calculate_et0(), calculate_vci(), PhysicalHelperTests
+### Community 67 - "django_db_models_deletion"
+Cohesion: 0.11
+Nodes (9): Migration, Migration, Migration, Migration, Migration, Migration, Migration, Migration (+1 more)
 
 ### Community 68 - "re"
-Cohesion: 0.12
-Nodes (9): _answer_question(), apply_rules(), _clarify(), data_signature(), _json_safe(), _min_relevance(), _website_guide_context(), _website_guide_specific() (+1 more)
+Cohesion: 0.11
+Nodes (11): _answer_question(), apply_rules(), _clarify(), data_signature(), detect_language(), _json_safe(), _min_relevance(), _tidy() (+3 more)
 
 ### Community 69 - "apply_boundary"
-Cohesion: 0.19
-Nodes (7): apply_boundary(), clean_polygon(), FarmGeometryError, polygon_area_centroid(), _project(), FarmGeometryTests, Correctness
+Cohesion: 0.15
+Nodes (9): grid_region(), apply_boundary(), clean_polygon(), FarmGeometryError, haversine_km(), nearest_region(), polygon_area_centroid(), _project() (+1 more)
 
 ### Community 70 - "drought_grid_map.js"
 Cohesion: 0.22
@@ -529,35 +545,35 @@ Cohesion: 0.10
 Nodes (20): databases, databaseName, name, plan, user, fromDatabase, generateValue, key (+12 more)
 
 ### Community 72 - "Jt"
-Cohesion: 0.18
-Nodes (12): Ae(), be(), h(), Ie(), Jt(), ke(), Le(), O() (+4 more)
+Cohesion: 0.25
+Nodes (8): Jt(), Le(), O(), Qt(), Re(), $t(), te(), qt()
 
 ### Community 73 - "irrigation_calendar.dart"
 Cohesion: 0.08
 Nodes (23): _body, build, _cell, _choose, createState, _crop, _crops, _cropsCache (+15 more)
 
 ### Community 76 - "mn"
-Cohesion: 0.27
-Nodes (11): an(), cn(), hn(), jn(), kn(), ln(), mn(), on() (+3 more)
+Cohesion: 0.29
+Nodes (10): an(), cn(), hn(), jn(), kn(), ln(), on(), qn() (+2 more)
 
 ### Community 77 - "ba"
-Cohesion: 0.33
-Nodes (11): ba(), da(), ea(), ga(), ia(), ma(), sa(), ta() (+3 more)
+Cohesion: 0.29
+Nodes (12): ba(), da(), ea(), ga(), ia(), ma(), sa(), ta() (+4 more)
 
 ### Community 78 - "GridCellClimate"
-Cohesion: 0.08
-Nodes (13): _c(), Command, _month_list(), _row(), _save(), GridCellClimate, Meta, fetch_cell_months() (+5 more)
+Cohesion: 0.07
+Nodes (17): _c(), Command, _month_list(), _row(), _save(), DroughtGridForecast, Meta, era5_to_chirps() (+9 more)
 
 ### Community 79 - "Command"
-Cohesion: 0.29
-Nodes (3): Command, monthly_mean(), _month_starts()
+Cohesion: 0.19
+Nodes (6): Command, monthly_mean(), _month_starts(), schedule_soil_lookup(), start(), _soil_worker()
 
 ### Community 82 - "PHASE 2: DATABASE CREATION & CONFIGURATION"
 Cohesion: 0.20
 Nodes (10): 2.1 Create PostgreSQL Database & User, 2.2 Apply TimescaleDB Schema, 2.3 Enable Required PostgreSQL Extensions, 2.4 Configure PostgreSQL Performance, 2.5 Migrate Data from SQLite to PostgreSQL, 2.6 Verify Data Migration, Option A: Django dumpdata/loaddata (Simpler, for small datasets), Option B: Direct SQL Migration (Better for large datasets) (+2 more)
 
 ### Community 84 - "osv_check.py"
-Cohesion: 0.31
+Cohesion: 0.27
 Nodes (7): r(), fixed_in(), get(), main(), packages(), post(), severity()
 
 ### Community 85 - "e"
@@ -566,15 +582,11 @@ Nodes (10): c(), e(), hi(), m(), q(), Qe(), ve(), xe() (+2 more)
 
 ### Community 86 - "p"
 Cohesion: 0.22
-Nodes (10): De(), ei(), ii(), Je(), ni(), oi(), p(), pe() (+2 more)
+Nodes (9): Ae(), be(), De(), ei(), Ie(), ii(), p(), pe() (+1 more)
 
-### Community 87 - "historical_observations_api"
-Cohesion: 0.16
-Nodes (5): series_for_window(), HistoricalObservationsApiTests, _date_or_none(), historical_observations_api(), historical_view()
-
-### Community 88 - "drought_components"
-Cohesion: 0.14
-Nodes (12): _build(), _day_key(), _drop_old_days(), _drought_class(), drought_components(), layer_domain(), _lut(), _past() (+4 more)
+### Community 88 - "sentinel_tiles.py"
+Cohesion: 0.20
+Nodes (8): _day_dir(), _day_key(), _drop_old_days(), layer_domain(), _lut(), _s2(), _tile_path(), tile_png()
 
 ### Community 89 - "TABLE OF CONTENTS"
 Cohesion: 0.22
@@ -589,20 +601,20 @@ Cohesion: 0.22
 Nodes (9): 2.1 moisture_content_percent, 2.2 sand_ratio, clay_ratio, silt_ratio, 2.3 root_zone_depth_mm, 2.4 organic_matter_percent, 2.5 infiltration_rate_mmhr, 2.6 field_capacity_percent & wilting_point_percent, 2.7 salinity_ece_dsm, 2.8 ph_level (+1 more)
 
 ### Community 92 - "F"
-Cohesion: 0.28
-Nodes (9): F(), G(), j(), k(), me(), Oe(), s(), Se() (+1 more)
+Cohesion: 0.24
+Nodes (11): F(), G(), h(), j(), k(), ke(), ne(), e() (+3 more)
 
-### Community 93 - "relative_metrics.py"
-Cohesion: 0.12
-Nodes (10): build_sections(), _compare(), _daily_series(), _mean(), relative_series(), _shift_year(), Spec, _window_sum() (+2 more)
+### Community 93 - "prediction_views.py"
+Cohesion: 0.05
+Nodes (19): build_sections(), _compare(), _daily_series(), _mean(), relative_series(), _shift_year(), Spec, _window_sum() (+11 more)
 
 ### Community 94 - "grid_risk.py"
-Cohesion: 0.05
-Nodes (25): DroughtGridForecast, Meta, _score_from_spei(), assess(), basin_drivers(), cell_headline(), headline_view(), insight_text() (+17 more)
+Cohesion: 0.08
+Nodes (16): _score_from_spei(), assess(), basin_drivers(), cell_headline(), headline_view(), insight_text(), _iso(), _lead() (+8 more)
 
 ### Community 95 - "CombinedDroughtIndicatorTests"
-Cohesion: 0.12
-Nodes (7): build(), classify(), farm_status(), nearest_cell(), status(), basin_sections(), CombinedDroughtIndicatorTests
+Cohesion: 0.15
+Nodes (5): build(), classify(), farm_status(), nearest_cell(), CombinedDroughtIndicatorTests
 
 ### Community 97 - "3. METRIC GROUP 2: CLIMATE METRICS"
 Cohesion: 0.25
@@ -616,17 +628,13 @@ Nodes (8): 6.1 ndvi (Normalized Difference Vegetation Index), 6.2 ndwi (Normaliz
 Cohesion: 0.25
 Nodes (8): ============================================================================, Connection Issues, MAINTENANCE SCHEDULE, Performance Problems, ROLLBACK PROCEDURE, SUPPORT & REFERENCES, TimescaleDB Issues, TROUBLESHOOTING
 
-### Community 100 - "calculate_et0"
-Cohesion: 0.16
-Nodes (6): calculate_available_water_capacity(), calculate_field_capacity(), calculate_wilting_point(), _saxton_rawls_inputs(), fetch_point(), test_field_capacity_above_wilting_point()
+### Community 100 - "drought_components"
+Cohesion: 0.20
+Nodes (5): _drought_class(), drought_components(), _past(), _rank_p(), _zscore()
 
 ### Community 101 - "test_assistant_brain.py"
-Cohesion: 0.29
-Nodes (3): allowed_numbers(), _collect_numbers(), validate_numbers()
-
-### Community 102 - "sync"
-Cohesion: 0.24
-Nodes (3): _nearest_region(), sync(), SmartFarmSyncTests
+Cohesion: 0.15
+Nodes (4): allowed_numbers(), classify_intent(), _collect_numbers(), validate_numbers()
 
 ### Community 103 - "7. METRIC GROUP 6: HYDROLOGY METRICS"
 Cohesion: 0.29
@@ -640,17 +648,25 @@ Nodes (7): 8.1 The Three-Layer Prediction Architecture, 8.2 XGBoost — The Risk
 Cohesion: 0.29
 Nodes (7): 1.1 Environment Setup, 1.2 Backup Current SQLite Database, 1.3 Install Python Dependencies, Linux (Production - Ubuntu/Debian), macOS (Intel/Apple Silicon), PHASE 1: PRE-MIGRATION PREPARATION, Windows (Development)
 
+### Community 106 - "sitecustomize.py"
+Cohesion: 0.36
+Nodes (5): _guarded_connect(), _guarded_connect_ex(), _guarded_getaddrinfo(), _is_local(), _note()
+
 ### Community 108 - "app_test.dart"
 Cohesion: 0.04
 Nodes (21): ApiException, _boot, build, createState, _FarmerAppState, _firstFarms, initState, _loaded (+13 more)
 
-### Community 109 - "farmer_views.py"
-Cohesion: 0.12
-Nodes (8): _app_assets(), _clean_text(), farmer_manifest(), farmer_service_worker(), _me(), mobile_me_api(), _sync_farm(), _sync_last_irrigation()
+### Community 109 - "APWRS test report: 12-category quality plan"
+Cohesion: 0.15
+Nodes (11): _clean_text(), 1. Summary, 2. Fixes made, 4. What could not run, and why, 5. Open findings and recommendations (not changed), 6. Incident during the run, 7. Harness (all under `tests/qa/`), API behaviour and performance (+3 more)
 
 ### Community 110 - "0025_dedupe_speiforecasts.py"
 Cohesion: 0.33
 Nodes (3): dedupe_speiforecasts(), Migration, noop_reverse()
+
+### Community 111 - "task"
+Cohesion: 0.13
+Nodes (3): FarmerApp, _local_only(), Staff
 
 ### Community 112 - "chat_tab.dart"
 Cohesion: 0.07
@@ -668,17 +684,17 @@ Nodes (6): =====================================================================
 Cohesion: 0.33
 Nodes (6): 3.1 Install and Configure PgBouncer, 3.2 Configure Django to Use PgBouncer, 3.3 Test PgBouncer Connection, Linux:, macOS:, PHASE 3: CONNECTION POOLING SETUP
 
-### Community 116 - "logging"
-Cohesion: 0.20
-Nodes (7): drought_detail(), lonlat_to_tile(), tile_in_basin(), value_at(), s2_legend_api(), s2_tile(), s2_value_api()
+### Community 116 - "legend"
+Cohesion: 0.33
+Nodes (3): legend(), s2_legend_api(), s2_value_api()
 
 ### Community 117 - "d"
-Cohesion: 0.33
-Nodes (6): at(), d(), ht(), Li(), v(), W()
+Cohesion: 0.25
+Nodes (9): at(), d(), ht(), i(), Li(), Mi(), v(), W() (+1 more)
 
-### Community 118 - "oi"
-Cohesion: 0.18
-Nodes (14): S(), hi(), Jo(), jr(), li(), nt(), oi(), B() (+6 more)
+### Community 118 - "convert_bzrt1.py"
+Cohesion: 0.38
+Nodes (5): cell_xml(), esc(), rowxml(), T(), write_xlsx()
 
 ### Community 120 - "4. METRIC GROUP 3: DROUGHT INDICES"
 Cohesion: 0.40
@@ -700,13 +716,13 @@ Nodes (5): 6.1 Create Indexes, 6.2 Analyze Database Statistics, 6.3 Monitor Slow
 Cohesion: 0.33
 Nodes (5): Common commands, CURSORAGRI, Guidelines, Hosting on a Windows PC, Project layout
 
-### Community 125 - "numpy"
-Cohesion: 0.09
-Nodes (20): _boot_msss_gap(), _boot_gap(), correct(), crps_ens(), crps_norm01(), fit_maps(), _gamma_mom(), _event_scores() (+12 more)
+### Community 125 - "seas5_prepare.py"
+Cohesion: 0.38
+Nodes (4): grid(), smooth(), cells(), main()
 
 ### Community 126 - "FarmerSignupForm"
-Cohesion: 0.14
-Nodes (5): FarmerSignupForm, _home_for(), landing_view(), signup_view(), mobile_signup_api()
+Cohesion: 0.11
+Nodes (5): FarmerSignupForm, _home_for(), landing_view(), logout_view(), signup_view()
 
 ### Community 127 - "geo.dart"
 Cohesion: 0.11
@@ -717,20 +733,20 @@ Cohesion: 0.06
 Nodes (34): _advice, _application, _bestCrops, build, c, classBadge, colors, createState (+26 more)
 
 ### Community 129 - "agri_dashboard/urls.py"
-Cohesion: 0.08
-Nodes (7): ApiTokenMiddleware, FarmerScopeMiddleware, LoginRequiredMiddleware, NoCacheHTMLMiddleware, not_found(), server_failed(), test_api_server_error_is_json()
+Cohesion: 0.07
+Nodes (8): ApiTokenMiddleware, FarmerScopeMiddleware, LoginRequiredMiddleware, NoCacheHTMLMiddleware, favicon(), not_found(), server_failed(), test_api_server_error_is_json()
 
-### Community 130 - "g"
-Cohesion: 0.26
-Nodes (12): Ad(), a(), b(), i(), o(), s(), u(), w() (+4 more)
+### Community 130 - "oi"
+Cohesion: 0.08
+Nodes (32): Ad(), a(), b(), i(), o(), s(), u(), w() (+24 more)
 
 ### Community 131 - "data_digests"
 Cohesion: 0.33
 Nodes (4): data_digests(), _describe(), _month_label(), _round()
 
-### Community 132 - "rt"
-Cohesion: 0.25
-Nodes (9): ci(), fn(), ii(), ni(), Pi(), g(), rt(), Si() (+1 more)
+### Community 132 - "ie"
+Cohesion: 0.12
+Nodes (19): ay(), ce(), ci(), cy(), fy(), he(), ie(), ii() (+11 more)
 
 ### Community 133 - "PHASE 7: VERIFICATION & TESTING"
 Cohesion: 0.50
@@ -745,8 +761,8 @@ Cohesion: 0.13
 Nodes (10): _moisture(), parse_reading(), _parse_time(), _temperature(), _fake_jwt(), _sf_env(), _sf_row(), SmartFarmParsingTests (+2 more)
 
 ### Community 136 - "region_water.py"
-Cohesion: 0.16
-Nodes (6): fetch_daily_water(), balance(), _centre(), _weather(), RegionWaterBalanceTests, test_weather_outage_is_remembered_briefly()
+Cohesion: 0.22
+Nodes (4): balance(), _centre(), _weather(), RegionWaterBalanceTests
 
 ### Community 137 - "retrieval.py"
 Cohesion: 0.19
@@ -757,20 +773,20 @@ Cohesion: 0.50
 Nodes (4): bi(), Pi(), Ti(), u()
 
 ### Community 139 - "cdi.dart"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (19): build, _cdi, _cdiAt, cdiColors, CdiFarmChip, cdiFill, cdiForFarm, cdiLabel (+11 more)
 
-### Community 140 - "farmer_service.py"
-Cohesion: 0.13
-Nodes (10): grid_region(), ensure_soil(), farm_advice(), nearest_region(), _region_point(), schedule_soil_lookup(), start(), _soil_worker() (+2 more)
+### Community 140 - "fetch_point"
+Cohesion: 0.27
+Nodes (3): ensure_soil(), fetch_point(), FarmSoilLookupTests
 
 ### Community 142 - "drought_grid.py"
-Cohesion: 0.08
-Nodes (18): add_indices(), _add_months(), _class(), design(), _driver_group(), era5_to_chirps(), features_for(), forecast() (+10 more)
+Cohesion: 0.07
+Nodes (30): add_indices(), _add_months(), basin_geojson_path(), _cell_collection(), _class(), design(), _driver_group(), _event_scores() (+22 more)
 
-### Community 152 - "draw_logo.py"
-Cohesion: 0.31
-Nodes (4): _drop(), _leaf(), logo(), _quad()
+### Community 152 - "cell_drought"
+Cohesion: 0.29
+Nodes (3): status(), basin_sections(), cell_drought()
 
 ### Community 153 - "run_screens.py"
 Cohesion: 0.21
@@ -780,9 +796,13 @@ Nodes (5): login(), main(), screens_for(), main(), server_pid()
 Cohesion: 0.04
 Nodes (54): appTheme, build, _day, dayDiff, errorView, f, fmtDate, fmtNum (+46 more)
 
+### Community 156 - "fallback_answer"
+Cohesion: 0.13
+Nodes (8): _context_lines(), fallback_answer(), _headline(), _knowledge_text(), _loc(), _tr(), _website_guide_answer(), AssistantGroundingTests
+
 ### Community 160 - "mobile_login_api"
-Cohesion: 0.20
-Nodes (8): blocked(), failed(), _key(), succeeded(), login_view(), ResetConfirmView, mobile_login_api(), Security
+Cohesion: 0.30
+Nodes (7): blocked(), failed(), _key(), succeeded(), login_view(), mobile_login_api(), Security
 
 ### Community 161 - "match_threat"
 Cohesion: 0.13
@@ -794,23 +814,23 @@ Nodes (33): appLang, keysFor, langNames, _s, supportedLangs, t, text, tr (+25 mo
 
 ### Community 165 - "json"
 Cohesion: 0.09
-Nodes (16): Farm, Meta, FarmActivity, Meta, _seed_reference_data(), _local_only(), _climate_history(), seed() (+8 more)
+Nodes (15): Farm, Meta, FarmActivity, Meta, _climate_history(), seed(), classify(), fingerprint() (+7 more)
 
 ### Community 168 - "weather_forecast.py"
-Cohesion: 0.08
-Nodes (14): normals(), met_norway_forecast(), _climatology(), _condition(), _daily_humidity(), _error_payload(), fetch_region_forecast(), get_region_forecast() (+6 more)
+Cohesion: 0.06
+Nodes (22): normals(), daily_water(), extraterrestrial_radiation(), met_norway_days(), met_norway_forecast(), penman_monteith_et0(), power_days(), _svp() (+14 more)
 
 ### Community 172 - "farm_settings_screen.dart"
 Cohesion: 0.06
 Nodes (32): _area, _body, _borderChanged, _boundary, build, _busy, createState, _crop (+24 more)
 
 ### Community 175 - "crop_suitability.py"
-Cohesion: 0.09
-Nodes (14): annual_kc(), drought_scenario(), effective_rain(), rank_crops(), region_climatology(), region_soil(), salinity_factor(), score_crop() (+6 more)
+Cohesion: 0.06
+Nodes (17): HeadNoBodyMiddleware, annual_kc(), drought_scenario(), effective_rain(), rank_crops(), region_climatology(), region_soil(), salinity_factor() (+9 more)
 
 ### Community 176 - "fao56_et0"
-Cohesion: 0.20
-Nodes (9): 1. Target variable, 3. Model, 4. Verification protocol, 5. How far ahead — and why it stops there, 6. What drives a forecast, 7. Known limits, Companion linear model, Gridded drought forecast — Ichkeul basin (29 cells) (+1 more)
+Cohesion: 0.18
+Nodes (10): 1. Target variable, 2. Data (per cell, monthly, Jan 1981 → last complete CHIRPS month), 3. Model, 4. Verification protocol, 5. How far ahead — and why it stops there, 6. What drives a forecast, 7. Known limits, Companion linear model (+2 more)
 
 ### Community 177 - "home_screen.dart"
 Cohesion: 0.06
@@ -830,23 +850,23 @@ Nodes (13): 1. Project identity, 2. Questions and answers, 3. Suggested slide ou
 
 ### Community 181 - "TestCase"
 Cohesion: 0.11
-Nodes (4): AssistantClarificationTests, BackupDbCommandTests, FarmerAppInstallTests, NoFabricatedDataTests
+Nodes (4): AssistantClarificationTests, BackupDbCommandTests, NoFabricatedDataTests, WeatherForecastApiTests
 
 ### Community 182 - "benchmark_drought_grid.py"
-Cohesion: 0.10
-Nodes (11): Command, _fit_lstm(), __init__(), _fit_paper_lstm(), __init__(), _lstm_inputs(), _lstm_predict(), _paper_inputs() (+3 more)
-
-### Community 183 - "ProvisionalRainTests"
-Cohesion: 0.38
-Nodes (3): ProvisionalRainTests, fake_fetch(), run()
+Cohesion: 0.05
+Nodes (20): Command, _boot_msss_gap(), Command, _fit_lstm(), __init__(), _fit_paper_lstm(), __init__(), _lstm_inputs() (+12 more)
 
 ### Community 184 - "password_reset.py"
-Cohesion: 0.12
-Nodes (6): allowed(), _count(), in_background(), ResetRequestForm, _send(), ResetRequestView
+Cohesion: 0.17
+Nodes (5): allowed(), _count(), in_background(), ResetRequestForm, _send()
+
+### Community 187 - "conftest.py"
+Cohesion: 0.25
+Nodes (3): artifacts_dir(), seeded(), _needs_cluster()
 
 ### Community 191 - "farmer_assistant.py"
-Cohesion: 0.13
-Nodes (5): classify_intent(), suggestions(), get_assistant_answer(), suggestions(), assistant_chat_api()
+Cohesion: 0.16
+Nodes (6): suggestions(), answer(), suggestions(), get_assistant_answer(), suggestions(), assistant_chat_api()
 
 ### Community 192 - "embed_texts"
 Cohesion: 0.29
@@ -857,32 +877,44 @@ Cohesion: 0.12
 Nodes (6): Flutter, AppDelegate, SceneDelegate, RunnerTests, Testing, UIKit
 
 ### Community 198 - "smartfarm.py"
-Cohesion: 0.17
-Nodes (13): _access_token(), credential_problem(), credentials(), _env(), fetch_probe(), _float_or_none(), _get(), _json() (+5 more)
+Cohesion: 0.14
+Nodes (15): _access_token(), configured(), credential_problem(), credentials(), _env(), fetch_probe(), _float_or_none(), _get() (+7 more)
 
-### Community 203 - "drought_grid_farmer_api"
-Cohesion: 0.33
-Nodes (3): drought_grid_farmer_api(), drought_grid_api(), drought_grid_payload()
+### Community 200 - "seed_render_data.py"
+Cohesion: 0.26
+Nodes (5): Command, _marker_get(), _marker_set(), run(), seed_hash()
+
+### Community 204 - "oi"
+Cohesion: 0.67
+Nodes (4): Je(), ni(), oi(), si()
 
 ### Community 205 - "sync_daily_climate.py"
-Cohesion: 0.07
-Nodes (20): align_meteo(), Command, days_to_fetch(), fetch(), fetch_meteo(), save(), save_meteo(), weather_values() (+12 more)
+Cohesion: 0.08
+Nodes (14): align_meteo(), Command, days_to_fetch(), fetch(), fetch_meteo(), save(), save_meteo(), weather_values() (+6 more)
+
+### Community 206 - "SentinelTileTests"
+Cohesion: 0.16
+Nodes (6): basin_bounds(), lonlat_to_tile(), tile_in_basin(), value_at(), SentinelTileTests, s2_tile()
+
+### Community 208 - "ingestion_views.py"
+Cohesion: 0.10
+Nodes (17): ExcelImportForm, ajax_upload_file(), download_metric_template(), _get_or_create_crop(), _get_or_create_year(), _get_region(), _get_template_region_names(), _import_agricultural_metrics() (+9 more)
 
 ### Community 212 - "analysis_options.yaml"
 Cohesion: 0.33
 Nodes (5): analyzer, exclude, include, linter, rules
+
+### Community 213 - "en"
+Cohesion: 0.67
+Nodes (4): en(), nn(), Pn(), rn()
 
 ### Community 218 - "APWRS Farmer (Flutter)"
 Cohesion: 0.50
 Nodes (3): APWRS Farmer (Flutter), Running it, What it does
 
 ### Community 232 - "farmer_views.py"
-Cohesion: 0.14
-Nodes (20): serialize_activity(), serialize_farm(), _can_use_farmer_space(), crops_api(), drought_now_api(), farm_activities_api(), farm_activity_detail_api(), farm_advice_api() (+12 more)
-
-### Community 240 - "i"
-Cohesion: 0.50
-Nodes (5): i(), Mi(), ne(), e(), zi()
+Cohesion: 0.07
+Nodes (35): serialize_activity(), serialize_farm(), _app_assets(), _apply_fields(), _can_use_farmer_space(), crops_api(), _decimal_or_none(), drought_grid_farmer_api() (+27 more)
 
 ### Community 241 - "0010_region_add_missing_fields.py"
 Cohesion: 0.47
@@ -893,24 +925,24 @@ Cohesion: 0.22
 Nodes (3): context_numbers(), gather(), reset_index_cache()
 
 ## Knowledge Gaps
-- **570 isolated node(s):** `build`, `createState`, `didUpdateWidget`, `farmId`, `initState` (+565 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2267 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **70 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **570 isolated node(s):** `build`, `createState`, `_edit`, `farmId`, `initState` (+565 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2270 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **82 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Region` connect `Region` to `test_regressions.py`, `views/__init__.py`, `prediction_views.py`, `farmer_service.py`, `Command`, `admin_views.py`, `history_series.py`, `seed_render_data.py`, `match_threat`, `NavbarCountryLocationTests`, `json`, `assistant_brain.py`, `PageConsistencyTests`, `weather_forecast.py`, `assistant_nlu.py`, `AssistantGroundingFlowTests`, `context_processors.py`, `Command`, `TestCase`, `tests.py`, `DashboardDataContractTests`, `smartfarm.py`, `Command`, `WeatherForecastApiTests`, `GridCellClimate`, `Command`, `download_metric_template`, `_scope_notes`, `historical_observations_api`, `grid_risk.py`, `sync`, `GridRiskConsistencyTests`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+- **Why does `Region` connect `Region` to `views/__init__.py`, `prediction_views.py`, `Command`, `UserProfile`, `history_series.py`, `match_threat`, `NavbarCountryLocationTests`, `json`, `assistant_brain.py`, `PageConsistencyTests`, `weather_forecast.py`, `assistant_nlu.py`, `AssistantGroundingFlowTests`, `context_processors.py`, `Command`, `crop_suitability.py`, `TestCase`, `DashboardDataContractTests`, `apply_boundary`, `smartfarm.py`, `seed_render_data.py`, `Command`, `Command`, `ingestion_views.py`, `_scope_notes`, `prediction_views.py`, `grid_risk.py`, `sync`?**
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Are the 52 inferred relationships involving `Region` (e.g. with `create_reference_data()` and `DataImporter`) actually correct?**
   _`Region` has 52 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `build`, `createState`, `didUpdateWidget` to the rest of the system?**
+- **What connects `build`, `createState`, `_edit` to the rest of the system?**
   _570 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `turf.min.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.027982326951399118 - nodes in this community are weakly interconnected._
-- **Why does `Command` connect `Command` to `Region`?**
-  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+  _Cohesion score 0.029622551361681796 - nodes in this community are weakly interconnected._
+- **Why does `DataImporter` connect `Region` to `ingestion_views.py`, `3. Category details`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **Are the 28 inferred relationships involving `ObservationYear` (e.g. with `create_reference_data()` and `DataImporter`) actually correct?**
   _`ObservationYear` has 28 INFERRED edges - model-reasoned connections that need verification._
-- **Should `i18n.dart` be split into smaller, more focused modules?**
-  _Cohesion score 0.03934426229508197 - nodes in this community are weakly interconnected._
+- **Should `water_tab.dart` be split into smaller, more focused modules?**
+  _Cohesion score 0.07096774193548387 - nodes in this community are weakly interconnected._
